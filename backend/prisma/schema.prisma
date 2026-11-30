@@ -1,0 +1,614 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==========================================
+// ENUMS
+// ==========================================
+
+enum DevicePlatform {
+  ANDROID
+  IOS
+  WEB
+}
+
+enum StudentStatus {
+  ACTIVE
+  INACTIVE
+  TRANSFERRED
+  GRADUATED
+}
+
+enum TeacherStatus {
+  ACTIVE
+  INACTIVE
+  ON_LEAVE
+}
+
+enum FaceEnrollmentStatus {
+  NOT_ENROLLED
+  PENDING
+  ENROLLED
+  NEEDS_REENROLL
+}
+
+enum BiometricSubjectType {
+  STUDENT
+  TEACHER
+}
+
+enum BiometricCaptureSource {
+  MOBILE_APP
+  ADMIN_EXTERNAL_CAM
+}
+
+enum BiometricProfileStatus {
+  ACTIVE
+  REVOKED
+}
+
+enum ConsentSource {
+  PAPER
+  DIGITAL
+}
+
+enum AttendanceSessionMode {
+  FACE_RECOGNITION
+  MANUAL
+  HYBRID
+}
+
+enum AttendanceSessionStatus {
+  DRAFT
+  SUBMITTED
+  LOCKED
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  LATE
+  LEAVE
+  MANUAL
+  PENDING_REVIEW
+}
+
+enum VerificationMethod {
+  FACE_MATCH
+  MANUAL_ASSIGN_FROM_UNMATCHED
+  MANUAL_LIST
+  ADMIN_WEB
+}
+
+enum NotificationChannel {
+  EMAIL
+  SMS
+}
+
+enum NotificationEventType {
+  DAILY_ABSENCE
+  DAILY_ATTENDANCE
+  WEEKLY_SUMMARY
+  MONTHLY_SUMMARY
+  LATE_ARRIVAL
+  ATTENDANCE_CORRECTION
+}
+
+enum NotificationQueueStatus {
+  PENDING
+  PROCESSING
+  SENT
+  FAILED
+  CANCELLED
+}
+
+enum NotificationDeliveryStatus {
+  QUEUED
+  SENT
+  DELIVERED
+  BOUNCED
+  FAILED
+}
+
+// ==========================================
+// 1. AUTHENTICATION, RBAC & DEVICE SESSIONS
+// ==========================================
+
+model Role {
+  id          String           @id @default(uuid()) @db.Uuid
+  code        String           @unique
+  name        String
+  description String?
+  isSystem    Boolean          @default(false) @map("is_system")
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+  permissions RolePermission[]
+  users       User[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String           @id @default(uuid()) @db.Uuid
+  key         String           @unique // e.g., "students:read", "attendance:submit"
+  module      String
+  action      String
+  description String?
+  roles       RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String     @map("role_id") @db.Uuid
+  permissionId String     @map("permission_id") @db.Uuid
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model User {
+  id                 String    @id @default(uuid()) @db.Uuid
+  username           String    @unique // Login identifier (e.g., admin code, mobile, or email)
+  fullName           String    @map("full_name")
+  email              String?   @unique
+  mobile             String?
+  roleId             String    @map("role_id") @db.Uuid
+  pinHash            String    @map("pin_hash")
+  pinUpdatedAt       DateTime  @default(now()) @map("pin_updated_at")
+  mustResetPin       Boolean   @default(false) @map("must_reset_pin")
+  failedPinAttempts  Int       @default(0) @map("failed_pin_attempts")
+  lockedUntil        DateTime? @map("locked_until")
+  isActive           Boolean   @default(true) @map("is_active")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  role               Role          @relation(fields: [roleId], references: [id])
+  devices            Device[]
+  sessions           UserSession[]
+  teacherProfile     Teacher?
+  auditLogs          SystemAuditLog[]
+  attendanceSessions AttendanceSession[] @relation("SessionTakenBy")
+  modificationLogs   AttendanceModificationLog[]
+
+  @@map("users")
+}
+
+model Device {
+  id               String         @id @default(uuid()) @db.Uuid
+  userId           String         @map("user_id") @db.Uuid
+  deviceIdentifier String         @unique @map("device_identifier")
+  deviceName       String         @map("device_name")
+  platform         DevicePlatform
+  appVersion       String?        @map("app_version")
+  isTrusted        Boolean        @default(true) @map("is_trusted")
+  lastSeenAt       DateTime       @default(now()) @map("last_seen_at")
+  createdAt        DateTime       @default(now()) @map("created_at")
+
+  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessions UserSession[]
+
+  @@index([userId])
+  @@map("devices")
+}
+
+model UserSession {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  deviceId         String    @map("device_id") @db.Uuid
+  tokenJti         String    @unique @map("token_jti")
+  refreshTokenHash String?   @map("refresh_token_hash")
+  lastActivityAt   DateTime  @default(now()) @map("last_activity_at")
+  expiresAt        DateTime  @map("expires_at")
+  revokedAt        DateTime? @map("revoked_at")
+  revokeReason     String?   @map("revoke_reason")
+  ipAddress        String?   @map("ip_address")
+  userAgent        String?   @map("user_agent")
+  createdAt        DateTime  @default(now()) @map("created_at")
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  device Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([lastActivityAt])
+  @@map("user_sessions")
+}
+
+// ==========================================
+// 2. SCHOOL & ACADEMIC MASTERS
+// ==========================================
+
+model SchoolProfile {
+  id         String   @id @default(uuid()) @db.Uuid
+  schoolName String   @map("school_name")
+  schoolCode String   @unique @map("school_code")
+  address    String?
+  phone      String?
+  email      String?
+  timezone   String   @default("Asia/Kolkata")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@map("school_profile")
+}
+
+model AcademicYear {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @unique // e.g. "2026-2027"
+  startDate DateTime @map("start_date") @db.Date
+  endDate   DateTime @map("end_date") @db.Date
+  isCurrent Boolean  @default(false) @map("is_current")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  classes            ClassMaster[]
+  students           Student[]
+  teacherAllocations TeacherAllocation[]
+  attendanceSessions AttendanceSession[]
+
+  @@map("academic_years")
+}
+
+model ClassMaster {
+  id             String   @id @default(uuid()) @db.Uuid
+  academicYearId String   @map("academic_year_id") @db.Uuid
+  name           String   // e.g. "Grade 5"
+  numericOrder   Int      @map("numeric_order")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  academicYear       AcademicYear        @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+  sections           SectionMaster[]
+  students           Student[]
+  teacherAllocations TeacherAllocation[]
+  attendanceSessions AttendanceSession[]
+
+  @@unique([academicYearId, name])
+  @@map("classes")
+}
+
+model SectionMaster {
+  id             String   @id @default(uuid()) @db.Uuid
+  classId        String   @map("class_id") @db.Uuid
+  name           String   // e.g. "A"
+  roomNumber     String?  @map("room_number")
+  capacity       Int?
+  classTeacherId String?  @map("class_teacher_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  classMaster        ClassMaster         @relation(fields: [classId], references: [id], onDelete: Cascade)
+  classTeacher       Teacher?            @relation("SectionClassTeacher", fields: [classTeacherId], references: [id], onDelete: SetNull)
+  students           Student[]
+  teacherAllocations TeacherAllocation[]
+  attendanceSessions AttendanceSession[]
+
+  @@unique([classId, name])
+  @@map("sections")
+}
+
+// ==========================================
+// 3. TEACHERS & STUDENTS
+// ==========================================
+
+model Teacher {
+  id                   String               @id @default(uuid()) @db.Uuid
+  userId               String?              @unique @map("user_id") @db.Uuid
+  teacherCode          String               @unique @map("teacher_code")
+  fullName             String               @map("full_name")
+  mobile               String
+  email                String?
+  status               TeacherStatus        @default(ACTIVE)
+  faceEnrollmentStatus FaceEnrollmentStatus @default(NOT_ENROLLED) @map("face_enrollment_status")
+  createdAt            DateTime             @default(now()) @map("created_at")
+  updatedAt            DateTime             @updatedAt @map("updated_at")
+
+  user                 User?                    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  classTeacherSections SectionMaster[]          @relation("SectionClassTeacher")
+  allocations          TeacherAllocation[]
+  attendanceRecords    TeacherAttendanceRecord[]
+
+  @@map("teachers")
+}
+
+model TeacherAllocation {
+  id             String  @id @default(uuid()) @db.Uuid
+  teacherId      String  @map("teacher_id") @db.Uuid
+  academicYearId String  @map("academic_year_id") @db.Uuid
+  classId        String  @map("class_id") @db.Uuid
+  sectionId      String  @map("section_id") @db.Uuid
+  isClassTeacher Boolean @default(false) @map("is_class_teacher")
+
+  teacher      Teacher       @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  academicYear AcademicYear  @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+  classMaster  ClassMaster   @relation(fields: [classId], references: [id], onDelete: Cascade)
+  section      SectionMaster @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+
+  @@unique([teacherId, academicYearId, classId, sectionId])
+  @@map("teacher_allocations")
+}
+
+model Student {
+  id                      String               @id @default(uuid()) @db.Uuid
+  studentCode             String               @unique @map("student_code")
+  admissionNumber         String               @unique @map("admission_number")
+  rollNumber              String               @map("roll_number")
+  fullName                String               @map("full_name")
+  dateOfBirth             DateTime             @map("date_of_birth") @db.Date
+  academicYearId          String               @map("academic_year_id") @db.Uuid
+  classId                 String               @map("class_id") @db.Uuid
+  sectionId               String               @map("section_id") @db.Uuid
+  guardianName            String               @map("guardian_name")
+  guardianMobile          String               @map("guardian_mobile")
+  guardianEmail           String?              @map("guardian_email")
+  secondaryGuardianMobile String?              @map("secondary_guardian_mobile")
+  address                 String?
+  status                  StudentStatus        @default(ACTIVE)
+  faceEnrollmentStatus    FaceEnrollmentStatus @default(NOT_ENROLLED) @map("face_enrollment_status")
+  createdAt               DateTime             @default(now()) @map("created_at")
+  updatedAt               DateTime             @updatedAt @map("updated_at")
+
+  academicYear      AcademicYear       @relation(fields: [academicYearId], references: [id])
+  classMaster       ClassMaster        @relation(fields: [classId], references: [id])
+  section           SectionMaster      @relation(fields: [sectionId], references: [id])
+  attendanceRecords AttendanceRecord[]
+
+  @@index([academicYearId, classId, sectionId])
+  @@index([status])
+  @@map("students")
+}
+
+// ==========================================
+// 4. BIOMETRICS & PRIVACY CONSENTS
+// ==========================================
+
+model BiometricConsent {
+  id            String               @id @default(uuid()) @db.Uuid
+  subjectType   BiometricSubjectType @map("subject_type")
+  subjectId     String               @map("subject_id") @db.Uuid
+  signerName    String               @map("signer_name")
+  consentGiven  Boolean              @default(true) @map("consent_given")
+  consentSource ConsentSource        @default(DIGITAL) @map("consent_source")
+  consentDate   DateTime             @default(now()) @map("consent_date")
+  revokedAt     DateTime?            @map("revoked_at")
+  recordedById  String               @map("recorded_by_id") @db.Uuid
+
+  @@index([subjectType, subjectId])
+  @@map("biometric_consents")
+}
+
+model BiometricProfile {
+  id                        String                 @id @default(uuid()) @db.Uuid
+  subjectType               BiometricSubjectType   @map("subject_type")
+  subjectId                 String                 @map("subject_id") @db.Uuid
+  modelVersion              String                 @map("model_version")
+  encryptedEmbeddingPayload String                 @map("encrypted_embedding_payload")
+  encryptionKeyVersion      Int                    @default(1) @map("encryption_key_version")
+  sampleCount               Int                    @map("sample_count")
+  qualityScoreAvg           Float                  @map("quality_score_avg")
+  captureSource             BiometricCaptureSource @map("capture_source")
+  status                    BiometricProfileStatus @default(ACTIVE)
+  enrolledById              String                 @map("enrolled_by_id") @db.Uuid
+  enrolledAt                DateTime               @default(now()) @map("enrolled_at")
+  updatedAt                 DateTime               @updatedAt @map("updated_at")
+
+  @@index([subjectType, subjectId, status])
+  @@map("biometric_profiles")
+}
+
+model BiometricAuditLog {
+  id            String               @id @default(uuid()) @db.Uuid
+  subjectType   BiometricSubjectType @map("subject_type")
+  subjectId     String               @map("subject_id") @db.Uuid
+  action        String               // ENROLL, REENROLL, DELETE, DUP_REJECTED, SYNC_DOWNLOAD
+  performedById String               @map("performed_by_id") @db.Uuid
+  deviceId      String?              @map("device_id") @db.Uuid
+  metadataJson  Json?                @map("metadata_json")
+  createdAt     DateTime             @default(now()) @map("created_at")
+
+  @@index([subjectType, subjectId])
+  @@map("biometric_audit_logs")
+}
+
+// ==========================================
+// 5. ATTENDANCE (STUDENTS & TEACHERS)
+// ==========================================
+
+model AttendanceSession {
+  id                String                  @id @default(uuid()) @db.Uuid
+  clientSessionUuid String                  @unique @map("client_session_uuid")
+  sessionDate       DateTime                @map("session_date") @db.Date
+  academicYearId    String                  @map("academic_year_id") @db.Uuid
+  classId           String                  @map("class_id") @db.Uuid
+  sectionId         String                  @map("section_id") @db.Uuid
+  takenById         String                  @map("taken_by_id") @db.Uuid
+  deviceId          String?                 @map("device_id") @db.Uuid
+  mode              AttendanceSessionMode   @default(FACE_RECOGNITION)
+  status            AttendanceSessionStatus @default(DRAFT)
+  totalEnrolled     Int                     @default(0) @map("total_enrolled")
+  presentCount      Int                     @default(0) @map("present_count")
+  absentCount       Int                     @default(0) @map("absent_count")
+  lateCount         Int                     @default(0) @map("late_count")
+  leaveCount        Int                     @default(0) @map("leave_count")
+  pendingCount      Int                     @default(0) @map("pending_count")
+  submittedAt       DateTime?               @map("submitted_at")
+  syncedAt          DateTime?               @map("synced_at")
+  createdAt         DateTime                @default(now()) @map("created_at")
+  updatedAt         DateTime                @updatedAt @map("updated_at")
+
+  academicYear AcademicYear       @relation(fields: [academicYearId], references: [id])
+  classMaster  ClassMaster        @relation(fields: [classId], references: [id])
+  section      SectionMaster      @relation(fields: [sectionId], references: [id])
+  takenBy      User               @relation("SessionTakenBy", fields: [takenById], references: [id])
+  records      AttendanceRecord[]
+
+  @@unique([sessionDate, classId, sectionId])
+  @@map("attendance_sessions")
+}
+
+model AttendanceRecord {
+  id                 String             @id @default(uuid()) @db.Uuid
+  clientRecordUuid   String             @unique @map("client_record_uuid")
+  sessionId          String             @map("session_id") @db.Uuid
+  studentId          String             @map("student_id") @db.Uuid
+  attendanceDate     DateTime           @map("attendance_date") @db.Date
+  status             AttendanceStatus
+  verificationMethod VerificationMethod @map("verification_method")
+  confidenceScore    Float?             @map("confidence_score")
+  checkInTime        DateTime?          @map("check_in_time")
+  isLate             Boolean            @default(false) @map("is_late")
+  lateMinutes        Int                @default(0) @map("late_minutes")
+  remarks            String?
+  markedById         String             @map("marked_by_id") @db.Uuid
+  markedAt           DateTime           @default(now()) @map("marked_at")
+
+  session AttendanceSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  student Student           @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, attendanceDate])
+  @@index([attendanceDate, status])
+  @@map("attendance_records")
+}
+
+model TeacherAttendanceRecord {
+  id                 String             @id @default(uuid()) @db.Uuid
+  clientRecordUuid   String             @unique @map("client_record_uuid")
+  teacherId          String             @map("teacher_id") @db.Uuid
+  attendanceDate     DateTime           @map("attendance_date") @db.Date
+  status             AttendanceStatus
+  verificationMethod VerificationMethod @map("verification_method")
+  confidenceScore    Float?             @map("confidence_score")
+  checkInTime        DateTime?          @map("check_in_time")
+  checkOutTime       DateTime?          @map("check_out_time")
+  isLate             Boolean            @default(false) @map("is_late")
+  lateMinutes        Int                @default(0) @map("late_minutes")
+  markedById         String             @map("marked_by_id") @db.Uuid
+  deviceId           String?            @map("device_id") @db.Uuid
+  remarks            String?
+  createdAt          DateTime           @default(now()) @map("created_at")
+
+  teacher Teacher @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+
+  @@unique([teacherId, attendanceDate])
+  @@index([attendanceDate, status])
+  @@map("teacher_attendance_records")
+}
+
+model AttendanceModificationLog {
+  id             String   @id @default(uuid()) @db.Uuid
+  recordType     String   @map("record_type") // STUDENT or TEACHER
+  recordId       String   @map("record_id") @db.Uuid
+  previousStatus String   @map("previous_status")
+  newStatus      String   @map("new_status")
+  reason         String?
+  modifiedById   String   @map("modified_by_id") @db.Uuid
+  modifiedAt     DateTime @default(now()) @map("modified_at")
+
+  modifiedBy User @relation(fields: [modifiedById], references: [id])
+
+  @@index([recordType, recordId])
+  @@map("attendance_modification_logs")
+}
+
+// ==========================================
+// 6. NOTIFICATIONS, SETTINGS & AUDIT LOGS
+// ==========================================
+
+model NotificationTemplate {
+  id              String                @id @default(uuid()) @db.Uuid
+  code            String                @unique
+  name            String
+  channel         NotificationChannel
+  eventType       NotificationEventType @map("event_type")
+  dltTemplateId   String?               @map("dlt_template_id")
+  dltSenderId     String?               @map("dlt_sender_id")
+  subjectTemplate String?               @map("subject_template")
+  bodyTemplate    String                @map("body_template")
+  isActive        Boolean               @default(true) @map("is_active")
+  createdAt       DateTime              @default(now()) @map("created_at")
+
+  rules NotificationRule[]
+  queue NotificationQueue[]
+
+  @@map("notification_templates")
+}
+
+model NotificationRule {
+  id               String                @id @default(uuid()) @db.Uuid
+  eventType        NotificationEventType @unique @map("event_type")
+  templateId       String?               @map("template_id") @db.Uuid
+  enableEmail      Boolean               @default(true) @map("enable_email")
+  enableSms        Boolean               @default(false) @map("enable_sms")
+  sendDelayMinutes Int                   @default(0) @map("send_delay_minutes")
+  isActive         Boolean               @default(true) @map("is_active")
+
+  template NotificationTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+
+  @@map("notification_rules")
+}
+
+model NotificationQueue {
+  id               String                  @id @default(uuid()) @db.Uuid
+  templateId       String                  @map("template_id") @db.Uuid
+  channel          NotificationChannel
+  recipientAddress String                  @map("recipient_address")
+  studentId        String?                 @map("student_id") @db.Uuid
+  payloadVarsJson  Json                    @map("payload_vars_json")
+  status           NotificationQueueStatus @default(PENDING)
+  retryCount       Int                     @default(0) @map("retry_count")
+  nextRetryAt      DateTime?               @map("next_retry_at")
+  createdAt        DateTime                @default(now()) @map("created_at")
+
+  template NotificationTemplate @relation(fields: [templateId], references: [id])
+  logs     NotificationLog[]
+
+  @@index([status, nextRetryAt])
+  @@map("notification_queue")
+}
+
+model NotificationLog {
+  id                String                     @id @default(uuid()) @db.Uuid
+  queueId           String                     @map("queue_id") @db.Uuid
+  provider          String                     // SMTP or MSG91
+  providerMessageId String?                    @map("provider_message_id")
+  deliveryStatus    NotificationDeliveryStatus @map("delivery_status")
+  errorMessage      String?                    @map("error_message")
+  loggedAt          DateTime                   @default(now()) @map("logged_at")
+
+  queue NotificationQueue @relation(fields: [queueId], references: [id], onDelete: Cascade)
+
+  @@map("notification_logs")
+}
+
+model SystemSetting {
+  key         String   @id
+  category    String   // AUTH, ATTENDANCE, LATE_RULE, BIOMETRIC, EMAIL, MSG91
+  valueJson   Json     @map("value_json")
+  isSecret    Boolean  @default(false) @map("is_secret")
+  description String?
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("system_settings")
+}
+
+model SystemAuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String?  @map("user_id") @db.Uuid
+  deviceId    String?  @map("device_id") @db.Uuid
+  module      String
+  action      String
+  entityType  String?  @map("entity_type")
+  entityId    String?  @map("entity_id")
+  ipAddress   String?  @map("ip_address")
+  detailsJson Json?    @map("details_json")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([module, createdAt])
+  @@index([userId])
+  @@map("system_audit_logs")
+}

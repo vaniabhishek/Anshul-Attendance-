@@ -1,0 +1,24 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: anshul_attendance_pg
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: attendance_admin
+      POSTGRES_PASSWORD: change_me_local_dev
+      POSTGRES_DB: school_attendance
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  mailhog:
+    image: mailhog/mailhog:latest
+    container_name: anshul_attendance_mailhog
+    restart: unless-stopped
+    ports:
+      - "1025:1025" # SMTP
+      - "8025:8025" # Web UI
+
+volumes:
+  pgdata:

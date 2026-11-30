@@ -1,0 +1,20 @@
+{
+  "modelName": "MobileFaceNet",
+  "version": "1.0.0",
+  "inputWidth": 112,
+  "inputHeight": 112,
+  "channels": 3,
+  "colorOrder": "RGB",
+  "normalization": {
+    "mean": 127.5,
+    "std": 128.0,
+    "formula": "(pixel - 127.5) / 128.0"
+  },
+  "embeddingDimension": 192,
+  "l2Normalized": true,
+  "defaultCosineThresholds": {
+    "highConfidenceMatch": 0.68,
+    "lowConfidenceReviewMin": 0.55,
+    "duplicateEnrollmentAlert": 0.75
+  }
+}
