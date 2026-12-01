@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { DataTable } from '@/components/data-table/DataTable';
 import { Badge, Button, Card, Input } from '@/components/ui/primitives';
+import { FaceEnrollmentModal } from '@/modules/biometrics/FaceEnrollmentPage';
 import { teachersApi } from '@/services/peopleApi';
 import { AttendanceStatus, TeacherAttendanceDayResponse, TeacherItem } from '@/types/people';
 
@@ -41,6 +42,7 @@ export const TeachersPage: React.FC = () => {
   // PIN Provision / Reset Modal
   const [pinTeacher, setPinTeacher] = useState<TeacherItem | null>(null);
   const [pinValue, setPinValue] = useState('');
+  const [enrollTeacher, setEnrollTeacher] = useState<TeacherItem | null>(null);
 
   // Teacher Attendance Tab State
   const [attDate, setAttDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -299,20 +301,29 @@ export const TeachersPage: React.FC = () => {
               },
               {
                 key: 'actions',
-                header: 'PIN Setup',
+                header: 'Actions',
                 align: 'right',
                 render: (t) => (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      setPinTeacher(t);
-                      setPinValue('');
-                    }}
-                  >
-                    <KeyRound className="h-3.5 w-3.5" />
-                    {t.user ? 'Reset PIN' : 'Set PIN'}
-                  </Button>
+                  <div className="flex justify-end gap-1.5">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setEnrollTeacher(t)}
+                    >
+                      Face
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setPinTeacher(t);
+                        setPinValue('');
+                      }}
+                    >
+                      <KeyRound className="h-3.5 w-3.5" />
+                      {t.user ? 'Reset PIN' : 'Set PIN'}
+                    </Button>
+                  </div>
                 ),
               },
             ]}
@@ -576,6 +587,16 @@ export const TeachersPage: React.FC = () => {
             </form>
           </Card>
         </div>
+      )}
+
+      {enrollTeacher && (
+        <FaceEnrollmentModal
+          subjectType="TEACHER"
+          subjectId={enrollTeacher.id}
+          subjectName={enrollTeacher.fullName}
+          onClose={() => setEnrollTeacher(null)}
+          onSuccess={() => loadDirectory()}
+        />
       )}
     </div>
   );

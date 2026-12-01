@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { DataTable } from '@/components/data-table/DataTable';
 import { Badge, Button, Card, Input } from '@/components/ui/primitives';
+import { FaceEnrollmentModal } from '@/modules/biometrics/FaceEnrollmentPage';
 import { mastersApi } from '@/services/mastersApi';
 import { studentsApi } from '@/services/peopleApi';
 import { AcademicYear, ClassMaster, SectionMaster } from '@/types/masters';
@@ -38,6 +39,7 @@ export const StudentsPage: React.FC = () => {
   const [sectionId, setSectionId] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [faceFilter, setFaceFilter] = useState('');
+  const [enrollStudent, setEnrollStudent] = useState<StudentItem | null>(null);
   const [search, setSearch] = useState('');
 
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -508,6 +510,14 @@ export const StudentsPage: React.FC = () => {
                 <Button size="sm" variant="outline" onClick={() => openEditModal(s)}>
                   <Edit2 className="h-3.5 w-3.5" />
                 </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  title="Enroll Face"
+                  onClick={() => setEnrollStudent(s)}
+                >
+                  <UserCheck className="h-3.5 w-3.5 text-indigo-600" />
+                </Button>
                 {s.status === 'ACTIVE' && (
                   <Button
                     size="sm"
@@ -731,6 +741,16 @@ export const StudentsPage: React.FC = () => {
             </div>
           </Card>
         </div>
+      )}
+
+      {enrollStudent && (
+        <FaceEnrollmentModal
+          subjectType="STUDENT"
+          subjectId={enrollStudent.id}
+          subjectName={enrollStudent.fullName}
+          onClose={() => setEnrollStudent(null)}
+          onSuccess={() => loadStudents()}
+        />
       )}
     </div>
   );

@@ -1,20 +1,22 @@
 {
-  "modelName": "MobileFaceNet",
+  "modelName": "MobileFaceNet + MiniVision Silent Anti-Spoof",
   "version": "1.0.0",
-  "inputWidth": 112,
-  "inputHeight": 112,
-  "channels": 3,
-  "colorOrder": "RGB",
+  "embeddingDimensions": 192,
+  "inputSize": [112, 112, 3],
   "normalization": {
-    "mean": 127.5,
-    "std": 128.0,
-    "formula": "(pixel - 127.5) / 128.0"
+    "mean": 128.0,
+    "std": 128.0
   },
-  "embeddingDimension": 192,
-  "l2Normalized": true,
-  "defaultCosineThresholds": {
-    "highConfidenceMatch": 0.68,
-    "lowConfidenceReviewMin": 0.55,
-    "duplicateEnrollmentAlert": 0.75
+  "similarityMetric": "cosine",
+  "recommendedMatchThreshold": 0.68,
+  "recommendedDuplicateThreshold": 0.75,
+  "antiSpoof": {
+    "modelFile": "spoof_model_scale_2_7.tflite",
+    "inputSize": [80, 80, 3],
+    "scaleFactor": 2.7
+  },
+  "files": {
+    "tflite": "mobilefacenet.tflite",
+    "antiSpoofTflite": "spoof_model_scale_2_7.tflite"
   }
 }

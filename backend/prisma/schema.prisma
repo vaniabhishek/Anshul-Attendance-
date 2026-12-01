@@ -42,16 +42,6 @@ enum BiometricSubjectType {
   TEACHER
 }
 
-enum BiometricCaptureSource {
-  MOBILE_APP
-  ADMIN_EXTERNAL_CAM
-}
-
-enum BiometricProfileStatus {
-  ACTIVE
-  REVOKED
-}
-
 enum ConsentSource {
   PAPER
   DIGITAL
@@ -366,36 +356,37 @@ model Student {
 // ==========================================
 
 model BiometricConsent {
-  id            String               @id @default(uuid()) @db.Uuid
-  subjectType   BiometricSubjectType @map("subject_type")
-  subjectId     String               @map("subject_id") @db.Uuid
-  signerName    String               @map("signer_name")
-  consentGiven  Boolean              @default(true) @map("consent_given")
-  consentSource ConsentSource        @default(DIGITAL) @map("consent_source")
-  consentDate   DateTime             @default(now()) @map("consent_date")
-  revokedAt     DateTime?            @map("revoked_at")
-  recordedById  String               @map("recorded_by_id") @db.Uuid
+  id                 String    @id @default(uuid()) @db.Uuid
+  biometricProfileId String    @unique @map("biometric_profile_id") @db.Uuid
+  consentGiven       Boolean   @default(true) @map("consent_given")
+  consentDate        DateTime  @default(now()) @map("consent_date")
+  consentedBy        String    @map("consented_by")
+  revokedAt          DateTime? @map("revoked_at")
 
-  @@index([subjectType, subjectId])
+  biometricProfile BiometricProfile @relation(fields: [biometricProfileId], references: [id], onDelete: Cascade)
+
   @@map("biometric_consents")
 }
 
 model BiometricProfile {
-  id                        String                 @id @default(uuid()) @db.Uuid
-  subjectType               BiometricSubjectType   @map("subject_type")
-  subjectId                 String                 @map("subject_id") @db.Uuid
-  modelVersion              String                 @map("model_version")
-  encryptedEmbeddingPayload String                 @map("encrypted_embedding_payload")
-  encryptionKeyVersion      Int                    @default(1) @map("encryption_key_version")
-  sampleCount               Int                    @map("sample_count")
-  qualityScoreAvg           Float                  @map("quality_score_avg")
-  captureSource             BiometricCaptureSource @map("capture_source")
-  status                    BiometricProfileStatus @default(ACTIVE)
-  enrolledById              String                 @map("enrolled_by_id") @db.Uuid
-  enrolledAt                DateTime               @default(now()) @map("enrolled_at")
-  updatedAt                 DateTime               @updatedAt @map("updated_at")
+  id               String               @id @default(uuid()) @db.Uuid
+  subjectType      BiometricSubjectType @map("subject_type")
+  subjectId        String               @map("subject_id") @db.Uuid
+  encryptedVector  String               @map("encrypted_vector") @db.Text
+  captureDevice    String               @map("capture_device")
+  livenessVerified Boolean              @default(false) @map("liveness_verified")
+  posesCaptured    String[]             @map("poses_captured")
+  enrolledBy       String               @map("enrolled_by")
+  enrolledAt       DateTime             @default(now()) @map("enrolled_at")
+  isActive         Boolean              @default(true) @map("is_active")
+  deletedAt        DateTime?            @map("deleted_at")
+  deletedBy        String?              @map("deleted_by")
+  updatedAt        DateTime             @updatedAt @map("updated_at")
 
-  @@index([subjectType, subjectId, status])
+  consent BiometricConsent?
+
+  @@unique([subjectType, subjectId], name: "subjectType_subjectId")
+  @@index([subjectType, isActive])
   @@map("biometric_profiles")
 }
 
