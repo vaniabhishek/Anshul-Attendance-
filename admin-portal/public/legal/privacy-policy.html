@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy Policy — Anshul Attendance System</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; max-width: 820px; margin: 40px auto; padding: 0 20px; color: #1e293b; line-height: 1.65; }
+    h1, h2 { color: #0f172a; }
+    hr { border: none; border-top: 1px solid #e2e8f0; margin: 24px 0; }
+    .meta { color: #64748b; font-size: 0.9rem; }
+  </style>
+</head>
+<body>
+  <h1>Privacy Policy — Anshul Attendance System</h1>
+  <p class="meta"><strong>Effective Date:</strong> December 1, 2026 &nbsp;|&nbsp; <strong>Platform:</strong> Android / iOS App &amp; School Admin Portal</p>
+  <hr />
+
+  <h2>1. Overview</h2>
+  <p>Anshul Attendance System ("we", "our", or "the App") is a school attendance management application designed for authorized school administrators and teachers to record student and staff attendance using on-device facial recognition and manual verification.</p>
+
+  <h2>2. Information We Collect</h2>
+  <ul>
+    <li><strong>School Directory &amp; Attendance Data:</strong> Student and teacher names, codes, admission/roll numbers, class/section mappings, attendance status, and guardian contact details (mobile/email) for attendance alerts.</li>
+    <li><strong>Authentication:</strong> 6-digit PINs (stored as cryptographic bcrypt hashes) and authorized device identifiers.</li>
+    <li><strong>Biometric Data (Zero Raw Photos Stored):</strong> Camera frames are processed <strong>entirely on-device</strong> in temporary memory and discarded immediately after feature extraction. Only an L2-normalized <strong>192-dimensional mathematical embedding vector</strong> is encrypted at rest using <strong>AES-256-GCM</strong>.</li>
+    <li><strong>Camera &amp; Local Storage Permissions:</strong> Camera is used solely for guided face enrollment and attendance verification; local SQLite/Secure Storage caches offline attendance records until synced.</li>
+  </ul>
+
+  <h2>3. Informed Consent</h2>
+  <p>Biometric enrollment is optional and requires explicit informed consent from the parent/guardian (for students) or staff member (for teachers). Users who do not consent can be marked manually.</p>
+
+  <h2>4. How We Use Information</h2>
+  <p>Data is used exclusively for recording attendance, generating school attendance reports, sending authorized guardian notifications (Email/SMS), and maintaining security audit logs. We <strong>never</strong> sell, rent, or share data with advertisers or third-party brokers.</p>
+
+  <h2>5. Security &amp; Retention</h2>
+  <p>All biometric vectors are encrypted with AES-256-GCM, API traffic is protected by HTTPS/TLS, and user sessions auto-lock after 60 seconds of inactivity (configurable by the school administrator).</p>
+
+  <h2>6. Right to Revoke &amp; Delete Biometrics</h2>
+  <p>Parents, guardians, and staff may request permanent deletion of their biometric profile at any time through the School Administrator. Upon deletion, the encrypted vector is permanently erased.</p>
+
+  <h2>7. Contact Us</h2>
+  <p>Email: <code>support@anshulattendance.example.com</code> (update with your official support email before publishing)</p>
+</body>
+</html>
