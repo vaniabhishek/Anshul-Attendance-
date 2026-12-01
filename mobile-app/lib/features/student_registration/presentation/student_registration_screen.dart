@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../face_enrollment/face_capture_screen.dart';
 import '../data/student_registration_service.dart';
 
 class StudentRegistrationScreen extends StatefulWidget {
@@ -92,7 +93,7 @@ class _StudentRegistrationScreenState extends State<StudentRegistrationScreen> {
 
     setState(() => _submitting = true);
     try {
-      await _service.registerStudent(widget.accessToken, {
+      final created = await _service.registerStudent(widget.accessToken, {
         'admissionNumber': _admissionController.text.trim(),
         'rollNumber': _rollController.text.trim(),
         'fullName': _nameController.text.trim(),
@@ -110,10 +111,16 @@ class _StudentRegistrationScreenState extends State<StudentRegistrationScreen> {
       });
 
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Student registered! Guided face enrollment unlocks in Phase 4.')),
+      await Navigator.of(context).pushReplacement(
+        MaterialPageRoute(
+          builder: (_) => FaceCaptureScreen(
+            subjectType: 'STUDENT',
+            subjectId: created['id'] as String,
+            subjectName: _nameController.text.trim(),
+            authToken: widget.accessToken,
+          ),
+        ),
       );
-      Navigator.of(context).pop();
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
