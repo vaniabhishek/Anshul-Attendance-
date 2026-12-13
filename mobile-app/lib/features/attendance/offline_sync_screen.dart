@@ -14,6 +14,8 @@ class OfflineSyncScreen extends StatefulWidget {
 class _OfflineSyncScreenState extends State<OfflineSyncScreen> {
   final LocalDbService _localDb = LocalDbService();
   int _cachedFaces = 0;
+  int _cachedStudents = 0;
+  int _cachedTeachers = 0;
   int _pendingSessions = 0;
   bool _busy = false;
   String _status = 'Ready to sync.';
@@ -25,12 +27,13 @@ class _OfflineSyncScreenState extends State<OfflineSyncScreen> {
   }
 
   Future<void> _refreshCounts() async {
-    final vectors = await _localDb.loadStudentVectors();
-    final pending = await _localDb.getUnsyncedSessionsWithRecords();
+    final stats = await _localDb.getCacheStats();
     if (mounted) {
       setState(() {
-        _cachedFaces = vectors.length;
-        _pendingSessions = pending.length;
+        _cachedFaces = stats['faces'] ?? 0;
+        _cachedStudents = stats['students'] ?? 0;
+        _cachedTeachers = stats['teachers'] ?? 0;
+        _pendingSessions = stats['pendingSessions'] ?? 0;
       });
     }
   }
@@ -38,20 +41,21 @@ class _OfflineSyncScreenState extends State<OfflineSyncScreen> {
   Future<void> _syncAll() async {
     setState(() {
       _busy = true;
-      _status = 'Syncing biometrics and offline attendance...';
+      _status = 'Syncing roster, teachers, biometrics & offline attendance...';
     });
     try {
       final sync = OfflineSyncService(
         localDb: _localDb,
         getToken: () => widget.accessToken,
       );
+      final dir = await sync.pullDirectoryAndMasters();
       final pulled = await sync.pullBiometrics();
       final pushed = await sync.pushPendingAttendance();
       await _refreshCounts();
       setState(() {
         _busy = false;
         _status =
-            'Sync complete! Downloaded $pulled face vectors, uploaded ${pushed['syncedRecords']} records.';
+            'Sync complete! Cached ${dir['students']} students, ${dir['teachers']} teachers, $pulled face vectors; uploaded ${pushed['syncedRecords']} records.';
       });
     } catch (e) {
       setState(() {
@@ -64,12 +68,30 @@ class _OfflineSyncScreenState extends State<OfflineSyncScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Offline Sync Queue')),
+      appBar: AppBar(title: const Text('Offline Sync & Cache')),
       body: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.school_outlined),
+                title: const Text('Cached Students (Offline Search)'),
+                trailing: Text('$_cachedStudents',
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.badge_outlined),
+                title: const Text('Cached Teachers'),
+                trailing: Text('$_cachedTeachers',
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+              ),
+            ),
+            const SizedBox(height: 10),
             Card(
               child: ListTile(
                 leading: const Icon(Icons.face),
@@ -90,10 +112,10 @@ class _OfflineSyncScreenState extends State<OfflineSyncScreen> {
             const SizedBox(height: 20),
             Text(_status, textAlign: TextAlign.center),
             const SizedBox(height: 16),
-            FilledButton.icon(
+            ElevatedButton.icon(
               onPressed: _busy ? null : _syncAll,
               icon: const Icon(Icons.sync),
-              label: Text(_busy ? 'Syncing...' : 'Sync Now'),
+              label: Text(_busy ? 'Syncing...' : 'Sync All & Cache Offline'),
             ),
           ],
         ),

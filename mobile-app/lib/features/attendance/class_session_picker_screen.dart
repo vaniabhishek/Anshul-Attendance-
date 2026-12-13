@@ -232,7 +232,11 @@ class ManualAttendanceScreen extends StatefulWidget {
 class _ManualAttendanceScreenState extends State<ManualAttendanceScreen> {
   String? _sessionId;
   List<dynamic> _roster = [];
+  final Set<String> _selectedIds = {};
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
   bool _loading = true;
+  bool _savingBulk = false;
 
   Map<String, String> get _headers => {
         'Content-Type': 'application/json',
@@ -243,6 +247,12 @@ class _ManualAttendanceScreenState extends State<ManualAttendanceScreen> {
   void initState() {
     super.initState();
     _initSession();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 
   Future<void> _initSession() async {
@@ -274,6 +284,18 @@ class _ManualAttendanceScreenState extends State<ManualAttendanceScreen> {
     }
   }
 
+  List<dynamic> get _filteredRoster {
+    final q = _searchQuery.trim().toLowerCase();
+    if (q.isEmpty) return _roster;
+    return _roster.where((item) {
+      final s = item['student'] as Map<String, dynamic>;
+      final name = (s['fullName'] ?? '').toString().toLowerCase();
+      final roll = (s['rollNumber'] ?? '').toString().toLowerCase();
+      final adm = (s['admissionNumber'] ?? '').toString().toLowerCase();
+      return name.contains(q) || roll.contains(q) || adm.contains(q);
+    }).toList();
+  }
+
   Future<void> _mark(String studentId, String status) async {
     if (_sessionId == null) return;
     await http.post(
@@ -286,6 +308,47 @@ class _ManualAttendanceScreenState extends State<ManualAttendanceScreen> {
       }),
     );
     await _initSession();
+  }
+
+  Future<void> _markBulk(String status) async {
+    if (_sessionId == null) return;
+    final visibleIds = _filteredRoster
+        .map<String>((item) => item['student']['id'] as String)
+        .toList();
+    final targetIds = _selectedIds.isNotEmpty
+        ? _selectedIds.toList()
+        : visibleIds;
+    if (targetIds.isEmpty) return;
+
+    setState(() => _savingBulk = true);
+    try {
+      final resp = await http.post(
+        Uri.parse(
+          '${AppConfig.apiBaseUrl}/attendance/sessions/$_sessionId/manual-bulk',
+        ),
+        headers: _headers,
+        body: jsonEncode({
+          'studentIds': targetIds,
+          'status': status,
+          'verificationMethod': 'MANUAL_LIST',
+        }),
+      );
+      if (resp.statusCode >= 200 && resp.statusCode < 300) {
+        final data = jsonDecode(resp.body) as Map<String, dynamic>;
+        setState(() {
+          _roster = (data['roster'] as List?) ?? _roster;
+        });
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Marked ${targetIds.length} students as $status'),
+            ),
+          );
+        }
+      }
+    } finally {
+      if (mounted) setState(() => _savingBulk = false);
+    }
   }
 
   Future<void> _submit() async {
@@ -302,15 +365,41 @@ class _ManualAttendanceScreenState extends State<ManualAttendanceScreen> {
     }
   }
 
+  Color _statusColor(String status) {
+    switch (status) {
+      case 'PRESENT':
+        return const Color(0xFF15803D); // Green
+      case 'ABSENT':
+        return const Color(0xFFEA580C); // Orange
+      case 'LEAVE':
+        return const Color(0xFFDC2626); // Red
+      default:
+        return const Color(0xFF64748B);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final filtered = _filteredRoster;
+    final allVisibleSelected = filtered.isNotEmpty &&
+        filtered.every((item) => _selectedIds.contains(item['student']['id']));
+
+    final totalCount = _roster.length;
+    final presentCount =
+        _roster.where((r) => r['record']?['status'] == 'PRESENT').length;
+    final absentCount =
+        _roster.where((r) => r['record']?['status'] == 'ABSENT').length;
+
     return Scaffold(
       appBar: AppBar(
         title: Text('Manual: ${widget.classLabel}'),
         actions: [
           TextButton(
             onPressed: _submit,
-            child: const Text('Submit'),
+            child: const Text(
+              'Submit',
+              style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+            ),
           ),
         ],
       ),
@@ -318,31 +407,213 @@ class _ManualAttendanceScreenState extends State<ManualAttendanceScreen> {
           ? const Center(child: CircularProgressIndicator())
           : _roster.isEmpty
               ? const Center(child: Text('No active students found in this section.'))
-              : ListView.separated(
-                  itemCount: _roster.length,
-                  separatorBuilder: (_, __) => const Divider(height: 1),
-                  itemBuilder: (context, index) {
-                    final item = _roster[index];
-                    final student = item['student'];
-                    final record = item['record'];
-                    final currentStatus = record?['status'] ?? 'PENDING';
-                    return ListTile(
-                      title: Text(student['fullName']),
-                      subtitle: Text('Roll #${student['rollNumber']} • $currentStatus'),
-                      trailing: Wrap(
-                        spacing: 4,
-                        children: ['PRESENT', 'LATE', 'ABSENT'].map((st) {
-                          final selected = currentStatus == st;
-                          return ChoiceChip(
-                            label: Text(st[0]),
-                            selected: selected,
-                            onSelected: (_) => _mark(student['id'], st),
-                          );
-                        }).toList(),
+              : Column(
+                  children: [
+                    // Live Totals Summary
+                    Container(
+                      width: double.infinity,
+                      color: const Color(0xFFF1F5F9),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        alignment: WrapAlignment.spaceBetween,
+                        children: [
+                          _SummaryPill(label: 'Total', count: totalCount, color: const Color(0xFF1D3C8A)),
+                          _SummaryPill(label: 'Present', count: presentCount, color: const Color(0xFF15803D)),
+                          _SummaryPill(label: 'Absent', count: absentCount, color: const Color(0xFFEA580C)),
+                        ],
                       ),
-                    );
-                  },
+                    ),
+                    // Search + Select All + Bulk Mark Buttons
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+                      child: Column(
+                        children: [
+                          TextField(
+                            controller: _searchController,
+                            decoration: InputDecoration(
+                              hintText: 'Search student by name, roll #, or admission #',
+                              prefixIcon: const Icon(Icons.search),
+                              suffixIcon: _searchQuery.isNotEmpty
+                                  ? IconButton(
+                                      icon: const Icon(Icons.clear),
+                                      onPressed: () {
+                                        _searchController.clear();
+                                        setState(() => _searchQuery = '');
+                                      },
+                                    )
+                                  : null,
+                            ),
+                            onChanged: (v) => setState(() => _searchQuery = v),
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Checkbox(
+                                value: allVisibleSelected,
+                                onChanged: (checked) {
+                                  setState(() {
+                                    if (checked == true) {
+                                      for (final item in filtered) {
+                                        _selectedIds.add(item['student']['id'] as String);
+                                      }
+                                    } else {
+                                      for (final item in filtered) {
+                                        _selectedIds.remove(item['student']['id'] as String);
+                                      }
+                                    }
+                                  });
+                                },
+                              ),
+                              Text(
+                                _selectedIds.isEmpty
+                                    ? 'Select All (${filtered.length})'
+                                    : '${_selectedIds.length} Selected',
+                                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                              ),
+                              const Spacer(),
+                              if (_savingBulk)
+                                const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                ),
+                            ],
+                          ),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              ElevatedButton(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF15803D),
+                                  minimumSize: const Size(0, 38),
+                                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                                ),
+                                onPressed: _savingBulk ? null : () => _markBulk('PRESENT'),
+                                child: const Text('Present All', style: TextStyle(fontSize: 12)),
+                              ),
+                              ElevatedButton(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFFEA580C),
+                                  minimumSize: const Size(0, 38),
+                                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                                ),
+                                onPressed: _savingBulk ? null : () => _markBulk('ABSENT'),
+                                child: const Text('Absent All', style: TextStyle(fontSize: 12)),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Divider(height: 1),
+                    Expanded(
+                      child: ListView.separated(
+                        itemCount: filtered.length,
+                        separatorBuilder: (_, __) => const Divider(height: 1),
+                        itemBuilder: (context, index) {
+                          final item = filtered[index];
+                          final student = item['student'];
+                          final studentId = student['id'] as String;
+                          final record = item['record'];
+                          final currentStatus = (record?['status'] ?? 'PENDING').toString();
+                          final isChecked = _selectedIds.contains(studentId);
+                          return ListTile(
+                            leading: Checkbox(
+                              value: isChecked,
+                              onChanged: (v) {
+                                setState(() {
+                                  if (v == true) {
+                                    _selectedIds.add(studentId);
+                                  } else {
+                                    _selectedIds.remove(studentId);
+                                  }
+                                });
+                              },
+                            ),
+                            title: Text(
+                              student['fullName'],
+                              style: const TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                            subtitle: Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    'Roll #${student['rollNumber']} • ',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                Text(
+                                  currentStatus,
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    color: _statusColor(currentStatus),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            trailing: Wrap(
+                              spacing: 4,
+                              children: [
+                                ('PRESENT', 'P', const Color(0xFF15803D)),
+                                ('ABSENT', 'A', const Color(0xFFEA580C)),
+                              ].map((cfg) {
+                                final selected = currentStatus == cfg.$1;
+                                return ChoiceChip(
+                                  label: Text(
+                                    cfg.$2,
+                                    style: TextStyle(
+                                      color: selected ? Colors.white : cfg.$3,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                  selectedColor: cfg.$3,
+                                  backgroundColor: cfg.$3.withValues(alpha: 0.1),
+                                  selected: selected,
+                                  onSelected: (_) => _mark(studentId, cfg.$1),
+                                );
+                              }).toList(),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
                 ),
+    );
+  }
+}
+
+class _SummaryPill extends StatelessWidget {
+  const _SummaryPill({
+    required this.label,
+    required this.count,
+    required this.color,
+  });
+
+  final String label;
+  final int count;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: color.withValues(alpha: 0.4)),
+      ),
+      child: Text(
+        '$label: $count',
+        style: TextStyle(
+          color: color,
+          fontWeight: FontWeight.bold,
+          fontSize: 12,
+        ),
+      ),
     );
   }
 }

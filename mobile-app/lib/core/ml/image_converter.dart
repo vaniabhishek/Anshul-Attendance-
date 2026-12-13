@@ -1,11 +1,13 @@
 import 'package:camera/camera.dart';
 import 'package:image/image.dart' as img;
 
-/// Converts YUV420 / BGRA8888 CameraImage frames to RGB img.Image.
+/// Converts NV21 / YUV420 / BGRA8888 CameraImage frames to RGB img.Image.
 class CameraImageConverter {
   static img.Image? toRgbImage(CameraImage image, {int rotationDegrees = 0}) {
     img.Image? converted;
-    if (image.format.group == ImageFormatGroup.yuv420) {
+    if (image.format.group == ImageFormatGroup.nv21) {
+      converted = _convertNV21(image);
+    } else if (image.format.group == ImageFormatGroup.yuv420) {
       converted = _convertYUV420(image);
     } else if (image.format.group == ImageFormatGroup.bgra8888) {
       converted = _convertBGRA8888(image);
@@ -25,6 +27,40 @@ class CameraImageConverter {
       bytes: plane.bytes.buffer,
       order: img.ChannelOrder.bgra,
     );
+  }
+
+  static img.Image _convertNV21(CameraImage image) {
+    final width = image.width;
+    final height = image.height;
+    final yPlane = image.planes[0];
+    final yBytes = yPlane.bytes;
+    final yRowStride = yPlane.bytesPerRow;
+
+    final hasSeparateVu = image.planes.length > 1;
+    final vuBytes = hasSeparateVu ? image.planes[1].bytes : yBytes;
+    final vuRowStride = hasSeparateVu ? image.planes[1].bytesPerRow : width;
+    final vuOffset = hasSeparateVu ? 0 : yRowStride * height;
+
+    final out = img.Image(width: width, height: height);
+    for (int y = 0; y < height; y++) {
+      for (int x = 0; x < width; x++) {
+        final yIndex = y * yRowStride + x;
+        final vuIndex = vuOffset + (y >> 1) * vuRowStride + (x & ~1);
+
+        final yp = yBytes[yIndex];
+        final vp = vuIndex < vuBytes.length ? vuBytes[vuIndex] : 128;
+        final up = (vuIndex + 1) < vuBytes.length ? vuBytes[vuIndex + 1] : 128;
+
+        final r = (yp + (1.370705 * (vp - 128))).round().clamp(0, 255);
+        final g = (yp - (0.337633 * (up - 128)) - (0.698001 * (vp - 128)))
+            .round()
+            .clamp(0, 255);
+        final b = (yp + (1.732446 * (up - 128))).round().clamp(0, 255);
+
+        out.setPixelRgb(x, y, r, g, b);
+      }
+    }
+    return out;
   }
 
   static img.Image _convertYUV420(CameraImage image) {

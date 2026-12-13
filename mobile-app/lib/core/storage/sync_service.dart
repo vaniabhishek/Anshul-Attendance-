@@ -53,4 +53,64 @@ class OfflineSyncService {
     await localDb.markSessionsSynced(uuids);
     return jsonDecode(resp.body) as Map<String, dynamic>;
   }
+
+  Future<Map<String, int>> pullDirectoryAndMasters() async {
+    // 1. Academic Years, Classes, Sections
+    final yearsResp = await http.get(
+      Uri.parse('${AppConfig.apiBaseUrl}/masters/academic-years'),
+      headers: _headers,
+    );
+    if (yearsResp.statusCode < 300) {
+      final years = (jsonDecode(yearsResp.body) as List).cast<Map<String, dynamic>>();
+      await localDb.saveMasters('YEAR', years);
+      for (final y in years) {
+        final clsResp = await http.get(
+          Uri.parse('${AppConfig.apiBaseUrl}/masters/classes?academicYearId=${y['id']}'),
+          headers: _headers,
+        );
+        if (clsResp.statusCode < 300) {
+          final classes = (jsonDecode(clsResp.body) as List).cast<Map<String, dynamic>>();
+          await localDb.saveMasters('CLASS', classes, parentId: y['id'] as String);
+          for (final c in classes) {
+            final secResp = await http.get(
+              Uri.parse('${AppConfig.apiBaseUrl}/masters/sections?classId=${c['id']}'),
+              headers: _headers,
+            );
+            if (secResp.statusCode < 300) {
+              final secs = (jsonDecode(secResp.body) as List).cast<Map<String, dynamic>>();
+              await localDb.saveMasters('SECTION', secs, parentId: c['id'] as String);
+            }
+          }
+        }
+      }
+    }
+
+    // 2. Students (up to 2000)
+    int studentCount = 0;
+    final stuResp = await http.get(
+      Uri.parse('${AppConfig.apiBaseUrl}/students?pageSize=2000'),
+      headers: _headers,
+    );
+    if (stuResp.statusCode < 300) {
+      final body = jsonDecode(stuResp.body) as Map<String, dynamic>;
+      final items = ((body['items'] as List?) ?? []).cast<Map<String, dynamic>>();
+      await localDb.saveStudents(items);
+      studentCount = items.length;
+    }
+
+    // 3. Teachers
+    int teacherCount = 0;
+    final tchResp = await http.get(
+      Uri.parse('${AppConfig.apiBaseUrl}/teachers'),
+      headers: _headers,
+    );
+    if (tchResp.statusCode < 300) {
+      final body = jsonDecode(tchResp.body) as Map<String, dynamic>;
+      final items = ((body['items'] as List?) ?? []).cast<Map<String, dynamic>>();
+      await localDb.saveTeachers(items);
+      teacherCount = items.length;
+    }
+
+    return {'students': studentCount, 'teachers': teacherCount};
+  }
 }

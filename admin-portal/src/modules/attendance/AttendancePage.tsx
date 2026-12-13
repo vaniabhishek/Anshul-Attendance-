@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, ClipboardCheck, Plus } from 'lucide-react';
+import { CheckCircle2, ClipboardCheck, Plus, Search } from 'lucide-react';
 import { DataTable } from '@/components/data-table/DataTable';
-import { Badge, Button, Card } from '@/components/ui/primitives';
+import { Badge, Button, Card, Input } from '@/components/ui/primitives';
 import { apiRequest } from '@/services/api';
 import { mastersApi } from '@/services/mastersApi';
 import { AcademicYear, ClassMaster, SectionMaster } from '@/types/masters';
+import { formatDateDDMMYY } from '@/utils/dateTimeFormat';
 
 interface SessionRow {
   id: string;
@@ -53,6 +54,8 @@ export const AttendancePage: React.FC = () => {
   const [sectionId, setSectionId] = useState('');
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [rosterSearch, setRosterSearch] = useState('');
+  const [selectedStudentIds, setSelectedStudentIds] = useState<Set<string>>(new Set());
 
   const loadSessions = useCallback(async () => {
     const res = await apiRequest<{ items: SessionRow[] }>('/attendance/sessions');
@@ -120,6 +123,23 @@ export const AttendancePage: React.FC = () => {
       body: JSON.stringify({ studentId, status, verificationMethod: 'ADMIN_WEB' }),
     });
     await handleOpenDetail(selectedDetail.session.id);
+    await loadSessions();
+  };
+
+  const handleBulkMarkStudents = async (
+    studentIds: string[],
+    status: 'PRESENT' | 'ABSENT' | 'LEAVE',
+  ) => {
+    if (!selectedDetail || studentIds.length === 0) return;
+    const updated = await apiRequest<{ session: SessionRow; roster: RosterItem[] }>(
+      `/attendance/sessions/${selectedDetail.session.id}/manual-bulk`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ studentIds, status, verificationMethod: 'ADMIN_WEB' }),
+      },
+    );
+    setSelectedDetail(updated);
+    setFeedback(`Marked ${studentIds.length} student(s) as ${status}.`);
     await loadSessions();
   };
 
@@ -213,7 +233,7 @@ export const AttendancePage: React.FC = () => {
           {
             key: 'date',
             header: 'Date',
-            render: (s) => s.sessionDate.slice(0, 10),
+            render: (s) => formatDateDDMMYY(s.sessionDate),
           },
           {
             key: 'classSec',
@@ -267,99 +287,201 @@ export const AttendancePage: React.FC = () => {
         ]}
       />
 
-      {selectedDetail && (
-        <Card className="p-4 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-lg font-semibold text-slate-900">
-                Roster: {selectedDetail.session.classMaster.name} -{' '}
-                {selectedDetail.session.section.name} (
-                {selectedDetail.session.sessionDate.slice(0, 10)})
-              </h2>
-              <p className="text-xs text-slate-500">
-                Status: {selectedDetail.session.status}
-              </p>
-            </div>
-            <Button onClick={handleSubmitSession}>
-              <CheckCircle2 className="h-4 w-4" />
-              Finalize & Submit Session
-            </Button>
-          </div>
+      {selectedDetail && (() => {
+        const q = rosterSearch.trim().toLowerCase();
+        const filteredRoster = selectedDetail.roster.filter((r) => {
+          if (!q) return true;
+          return (
+            r.student.fullName.toLowerCase().includes(q) ||
+            r.student.rollNumber.toLowerCase().includes(q) ||
+            r.student.admissionNumber.toLowerCase().includes(q)
+          );
+        });
+        const allFilteredSelected =
+          filteredRoster.length > 0 &&
+          filteredRoster.every((r) => selectedStudentIds.has(r.student.id));
+        const presentTotal = selectedDetail.roster.filter((r) => r.record?.status === 'PRESENT').length;
+        const absentTotal = selectedDetail.roster.filter((r) => r.record?.status === 'ABSENT').length;
+        const targetIds =
+          selectedStudentIds.size > 0
+            ? Array.from(selectedStudentIds)
+            : filteredRoster.map((r) => r.student.id);
 
-          <DataTable
-            rows={selectedDetail.roster}
-            keyExtractor={(r) => r.student.id}
-            totalLabel="Total Roster"
-            columns={[
-              {
-                key: 'roll',
-                header: 'Roll #',
-                render: (r) => r.student.rollNumber,
-              },
-              {
-                key: 'name',
-                header: 'Student',
-                render: (r) => r.student.fullName,
-              },
-              {
-                key: 'method',
-                header: 'Method / Confidence',
-                render: (r) =>
-                  r.record ? (
-                    <span className="text-xs text-slate-600">
-                      {r.record.verificationMethod}
-                      {r.record.confidenceScore != null
-                        ? ` (${(r.record.confidenceScore * 100).toFixed(1)}%)`
-                        : ''}
-                    </span>
-                  ) : (
-                    <span className="text-xs text-slate-400">Unmarked</span>
+        return (
+          <Card className="p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-semibold text-slate-900">
+                  Roster: {selectedDetail.session.classMaster.name} -{' '}
+                  {selectedDetail.session.section.name} (
+                  {formatDateDDMMYY(selectedDetail.session.sessionDate)})
+                </h2>
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+                  <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-semibold text-slate-700">
+                    Total: {selectedDetail.roster.length}
+                  </span>
+                  <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 font-semibold text-emerald-700">
+                    Present: {presentTotal}
+                  </span>
+                  <span className="rounded-full bg-orange-100 px-2.5 py-0.5 font-semibold text-orange-700">
+                    Absent: {absentTotal}
+                  </span>
+                </div>
+              </div>
+              <Button onClick={handleSubmitSession}>
+                <CheckCircle2 className="h-4 w-4" />
+                Finalize & Submit Session
+              </Button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-medium text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={allFilteredSelected}
+                    onChange={(e) => {
+                      const next = new Set(selectedStudentIds);
+                      if (e.target.checked) {
+                        filteredRoster.forEach((r) => next.add(r.student.id));
+                      } else {
+                        filteredRoster.forEach((r) => next.delete(r.student.id));
+                      }
+                      setSelectedStudentIds(next);
+                    }}
+                  />
+                  {selectedStudentIds.size > 0
+                    ? `${selectedStudentIds.size} Selected`
+                    : `Select All (${filteredRoster.length})`}
+                </label>
+                <div className="relative w-64">
+                  <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
+                  <Input
+                    placeholder="Search student, roll #, adm #..."
+                    value={rosterSearch}
+                    onChange={(e) => setRosterSearch(e.target.value)}
+                    className="pl-8"
+                  />
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  className="bg-emerald-600 text-white hover:bg-emerald-700"
+                  onClick={() => handleBulkMarkStudents(targetIds, 'PRESENT')}
+                >
+                  Mark Present All
+                </Button>
+                <Button
+                  size="sm"
+                  className="bg-orange-500 text-white hover:bg-orange-600"
+                  onClick={() => handleBulkMarkStudents(targetIds, 'ABSENT')}
+                >
+                  Mark Absent All
+                </Button>
+              </div>
+            </div>
+
+            <DataTable
+              rows={filteredRoster}
+              keyExtractor={(r) => r.student.id}
+              totalLabel="Total Roster"
+              columns={[
+                {
+                  key: 'select',
+                  header: 'Select',
+                  render: (r) => (
+                    <input
+                      type="checkbox"
+                      checked={selectedStudentIds.has(r.student.id)}
+                      onChange={(e) => {
+                        const next = new Set(selectedStudentIds);
+                        if (e.target.checked) next.add(r.student.id);
+                        else next.delete(r.student.id);
+                        setSelectedStudentIds(next);
+                      }}
+                    />
                   ),
-              },
-              {
-                key: 'status',
-                header: 'Status',
-                render: (r) => (
-                  <Badge
-                    tone={
-                      r.record?.status === 'PRESENT'
-                        ? 'green'
-                        : r.record?.status === 'ABSENT'
-                          ? 'red'
-                          : r.record?.status === 'LATE'
-                            ? 'amber'
-                            : 'slate'
-                    }
-                  >
-                    {r.record?.status ?? 'PENDING'}
-                  </Badge>
-                ),
-                footerSummary: (rows) =>
-                  `Present: ${rows.filter((x) => x.record?.status === 'PRESENT').length} | Absent: ${rows.filter((x) => x.record?.status === 'ABSENT').length}`,
-              },
-              {
-                key: 'mark',
-                header: 'Mark / Override',
-                align: 'right',
-                render: (r) => (
-                  <div className="flex justify-end gap-1">
-                    {(['PRESENT', 'LATE', 'ABSENT', 'LEAVE'] as const).map((st) => (
-                      <Button
-                        key={st}
-                        size="sm"
-                        variant={r.record?.status === st ? 'primary' : 'outline'}
-                        onClick={() => handleMarkStudent(r.student.id, st)}
-                      >
-                        {st[0]}
-                      </Button>
-                    ))}
-                  </div>
-                ),
-              },
-            ]}
-          />
-        </Card>
-      )}
+                },
+                {
+                  key: 'roll',
+                  header: 'Roll #',
+                  render: (r) => r.student.rollNumber,
+                },
+                {
+                  key: 'name',
+                  header: 'Student',
+                  render: (r) => r.student.fullName,
+                },
+                {
+                  key: 'method',
+                  header: 'Method / Confidence',
+                  render: (r) =>
+                    r.record ? (
+                      <span className="text-xs text-slate-600">
+                        {r.record.verificationMethod}
+                        {r.record.confidenceScore != null
+                          ? ` (${(r.record.confidenceScore * 100).toFixed(1)}%)`
+                          : ''}
+                      </span>
+                    ) : (
+                      <span className="text-xs text-slate-400">Unmarked</span>
+                    ),
+                },
+                {
+                  key: 'status',
+                  header: 'Status',
+                  render: (r) => {
+                    const st = r.record?.status ?? 'PENDING';
+                    const cls =
+                      st === 'PRESENT'
+                        ? 'bg-emerald-100 text-emerald-700'
+                        : st === 'ABSENT'
+                          ? 'bg-orange-100 text-orange-700'
+                          : st === 'LEAVE'
+                            ? 'bg-red-100 text-red-700'
+                            : 'bg-slate-100 text-slate-600';
+                    return (
+                      <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${cls}`}>
+                        {st}
+                      </span>
+                    );
+                  },
+                  footerSummary: (rows) =>
+                    `Present: ${rows.filter((x) => x.record?.status === 'PRESENT').length} | Absent: ${rows.filter((x) => x.record?.status === 'ABSENT').length}`,
+                },
+                {
+                  key: 'mark',
+                  header: 'Mark / Override',
+                  align: 'right',
+                  render: (r) => (
+                    <div className="flex justify-end gap-1">
+                      {(
+                        [
+                          ['PRESENT', 'P', 'bg-emerald-600 text-white border-emerald-600', 'text-emerald-700 border-emerald-300'],
+                          ['ABSENT', 'A', 'bg-orange-500 text-white border-orange-500', 'text-orange-700 border-orange-300'],
+                        ] as const
+                      ).map(([st, label, activeCls, idleCls]) => {
+                        const isActive = r.record?.status === st;
+                        return (
+                          <button
+                            key={st}
+                            type="button"
+                            onClick={() => handleMarkStudent(r.student.id, st)}
+                            className={`rounded border px-2.5 py-1 text-xs font-semibold transition ${isActive ? activeCls : idleCls}`}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ),
+                },
+              ]}
+            />
+          </Card>
+        );
+      })()}
     </div>
   );
 };

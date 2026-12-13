@@ -9,8 +9,22 @@ import {
   CreateTeacherDto,
   MarkTeacherAttendanceBatchDto,
   ProvisionTeacherPinDto,
+  TeacherClockDto,
   UpdateTeacherDto,
 } from './dto/teachers.dto';
+
+export interface TeacherAttendanceRule {
+  reportingTime: string;
+  graceCutoffTime: string;
+  closingTime: string;
+  halfDayDepartureThreshold: string;
+  latePenaltyThreshold: number;
+  latePenaltyDeductionDays: number;
+  weeklyHoliday: string;
+  timezone: string;
+  startTime?: string;
+  graceMinutes?: number;
+}
 import { TeacherAttendanceExportRow, TeachersExportService } from './teachers-export.service';
 
 @Injectable()
@@ -261,22 +275,62 @@ export class TeachersService {
   // TEACHER ATTENDANCE MARKING & LATE RULE
   // ==========================================
 
-  private async getTeacherLateRule(): Promise<{ startTime: string; graceMinutes: number }> {
+  private async getTeacherLateRule(): Promise<TeacherAttendanceRule> {
     const setting = await this.prisma.systemSetting.findUnique({
       where: { key: 'attendance.late_rule.teacher' },
     });
-    const val = (setting?.valueJson as { startTime?: string; graceMinutes?: number } | null) ?? {};
+    const val = (setting?.valueJson as Partial<TeacherAttendanceRule> | null) ?? {};
+    const reportingTime = val.reportingTime ?? val.startTime ?? '10:15';
+    let graceCutoffTime = val.graceCutoffTime ?? '10:40';
+    if (!val.graceCutoffTime && val.startTime && typeof val.graceMinutes === 'number') {
+      const [hh, mm] = val.startTime.split(':').map(Number);
+      const total = hh * 60 + mm + val.graceMinutes;
+      graceCutoffTime = `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+    }
     return {
-      startTime: val.startTime ?? '08:15',
-      graceMinutes: val.graceMinutes ?? 10,
+      reportingTime,
+      graceCutoffTime,
+      closingTime: val.closingTime ?? '16:00',
+      halfDayDepartureThreshold: val.halfDayDepartureThreshold ?? '13:00',
+      latePenaltyThreshold: val.latePenaltyThreshold ?? 4,
+      latePenaltyDeductionDays: val.latePenaltyDeductionDays ?? 0.5,
+      weeklyHoliday: val.weeklyHoliday ?? 'SUNDAY',
+      timezone: val.timezone ?? 'Asia/Kolkata',
     };
+  }
+
+  private getZonedDateAndMinutes(date: Date, timeZone: string): { dateIso: string; minutesOfDay: number } {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(date);
+    const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '00';
+    const hour = Number(get('hour')) % 24;
+    const minute = Number(get('minute'));
+    return {
+      dateIso: `${get('year')}-${get('month')}-${get('day')}`,
+      minutesOfDay: hour * 60 + minute,
+    };
+  }
+
+  private toMinutes(hhmm: string): number {
+    const [hh, mm] = hhmm.split(':').map(Number);
+    return hh * 60 + mm;
   }
 
   evaluateLateStatus(
     attendanceDateIso: string,
     checkInIso: string | undefined,
     requestedStatus: AttendanceStatus,
-    rule: { startTime: string; graceMinutes: number },
+    rule: Partial<Pick<TeacherAttendanceRule, 'reportingTime' | 'graceCutoffTime' | 'timezone'>> & {
+      startTime?: string;
+      graceMinutes?: number;
+    },
   ): { finalStatus: AttendanceStatus; isLate: boolean; lateMinutes: number } {
     if (!checkInIso || (requestedStatus !== 'PRESENT' && requestedStatus !== 'LATE')) {
       return {
@@ -286,15 +340,16 @@ export class TeachersService {
       };
     }
 
-    const [hh, mm] = rule.startTime.split(':').map(Number);
-    const baseDate = new Date(`${attendanceDateIso.slice(0, 10)}T00:00:00`);
-    const cutoff = new Date(baseDate);
-    cutoff.setHours(hh, mm + rule.graceMinutes, 0, 0);
-
+    const tz = rule.timezone || 'Asia/Kolkata';
     const checkIn = new Date(checkInIso);
-    const diffMs = checkIn.getTime() - cutoff.getTime();
-    if (diffMs > 0) {
-      const lateMinutes = Math.ceil(diffMs / 60000);
+    const { minutesOfDay } = this.getZonedDateAndMinutes(checkIn, tz);
+    const reportingMin = this.toMinutes(rule.reportingTime || rule.startTime || '10:15');
+    const cutoffMin = rule.graceCutoffTime
+      ? this.toMinutes(rule.graceCutoffTime)
+      : reportingMin + (rule.graceMinutes ?? 25);
+
+    if (minutesOfDay > cutoffMin) {
+      const lateMinutes = Math.max(1, minutesOfDay - cutoffMin);
       return { finalStatus: 'LATE', isLate: true, lateMinutes };
     }
 
@@ -416,6 +471,208 @@ export class TeachersService {
     });
 
     return { savedCount: results.length, records: results };
+  }
+
+  private async buildClockResponse(teacherId: string, rule: TeacherAttendanceRule, todayIso: string) {
+    const teacher = await this.prisma.teacher.findUnique({ where: { id: teacherId } });
+    if (!teacher) throw new NotFoundException('Teacher not found.');
+
+    const targetDate = new Date(todayIso);
+    const monthStart = new Date(`${todayIso.slice(0, 7)}-01`);
+    const monthEnd = new Date(monthStart);
+    monthEnd.setMonth(monthEnd.getMonth() + 1);
+
+    const [todayRecord, monthRecords] = await Promise.all([
+      this.prisma.teacherAttendanceRecord.findUnique({
+        where: { teacherId_attendanceDate: { teacherId, attendanceDate: targetDate } },
+      }),
+      this.prisma.teacherAttendanceRecord.findMany({
+        where: {
+          teacherId,
+          attendanceDate: { gte: monthStart, lt: monthEnd },
+        },
+      }),
+    ]);
+
+    const lateCount = monthRecords.filter((r) => r.isLate || r.status === 'LATE').length;
+    const halfDayCount = monthRecords.filter((r) => r.status === 'HALF_DAY').length;
+    const presentCount = monthRecords.filter((r) => r.status === 'PRESENT' || r.status === 'LATE').length;
+    const penaltyUnits = Math.floor(lateCount / Math.max(1, rule.latePenaltyThreshold));
+    const lateDeductionDays = penaltyUnits * rule.latePenaltyDeductionDays;
+
+    const workedMinutes =
+      todayRecord?.checkInTime && todayRecord?.checkOutTime
+        ? Math.max(0, Math.round((todayRecord.checkOutTime.getTime() - todayRecord.checkInTime.getTime()) / 60000))
+        : null;
+
+    return {
+      date: todayIso,
+      serverNow: new Date().toISOString(),
+      teacher: {
+        id: teacher.id,
+        teacherCode: teacher.teacherCode,
+        fullName: teacher.fullName,
+        mobile: teacher.mobile,
+        status: teacher.status,
+      },
+      rule,
+      todayRecord,
+      workedMinutes,
+      monthlySummary: {
+        month: todayIso.slice(0, 7),
+        presentCount,
+        lateCount,
+        halfDayCount,
+        lateDeductionDays,
+      },
+    };
+  }
+
+  async getTeacherClockStatus(teacherCode: string) {
+    if (!teacherCode?.trim()) {
+      throw new BadRequestException('Teacher ID (teacherCode) is required.');
+    }
+    const teacher = await this.prisma.teacher.findFirst({
+      where: { teacherCode: { equals: teacherCode.trim(), mode: 'insensitive' } },
+    });
+    if (!teacher) {
+      throw new NotFoundException(`No teacher found with ID "${teacherCode.trim()}".`);
+    }
+    const rule = await this.getTeacherLateRule();
+    const { dateIso } = this.getZonedDateAndMinutes(new Date(), rule.timezone);
+    return this.buildClockResponse(teacher.id, rule, dateIso);
+  }
+
+  async clockInTeacher(actor: AuthenticatedUser, dto: TeacherClockDto) {
+    const teacher = await this.prisma.teacher.findFirst({
+      where: { teacherCode: { equals: dto.teacherCode.trim(), mode: 'insensitive' } },
+    });
+    if (!teacher) {
+      throw new NotFoundException(`No teacher found with ID "${dto.teacherCode.trim()}".`);
+    }
+    if (teacher.status !== 'ACTIVE') {
+      throw new BadRequestException(`Teacher account ${teacher.teacherCode} is ${teacher.status}.`);
+    }
+
+    const rule = await this.getTeacherLateRule();
+    const now = new Date();
+    const { dateIso } = this.getZonedDateAndMinutes(now, rule.timezone);
+    const targetDate = new Date(dateIso);
+
+    const existing = await this.prisma.teacherAttendanceRecord.findUnique({
+      where: { teacherId_attendanceDate: { teacherId: teacher.id, attendanceDate: targetDate } },
+    });
+    if (existing?.checkInTime) {
+      throw new BadRequestException(`${teacher.fullName} is already clocked in today.`);
+    }
+
+    const evalResult = this.evaluateLateStatus(dateIso, now.toISOString(), 'PRESENT', rule);
+
+    if (existing) {
+      await this.prisma.teacherAttendanceRecord.update({
+        where: { id: existing.id },
+        data: {
+          status: evalResult.finalStatus,
+          verificationMethod: 'MANUAL_LIST',
+          checkInTime: now,
+          isLate: evalResult.isLate,
+          lateMinutes: evalResult.lateMinutes,
+          remarks: dto.remarks ?? existing.remarks,
+          markedById: actor.userId,
+          deviceId: actor.deviceId,
+        },
+      });
+    } else {
+      await this.prisma.teacherAttendanceRecord.create({
+        data: {
+          clientRecordUuid: uuidv4(),
+          teacherId: teacher.id,
+          attendanceDate: targetDate,
+          status: evalResult.finalStatus,
+          verificationMethod: 'MANUAL_LIST',
+          checkInTime: now,
+          isLate: evalResult.isLate,
+          lateMinutes: evalResult.lateMinutes,
+          remarks: dto.remarks,
+          markedById: actor.userId,
+          deviceId: actor.deviceId,
+        },
+      });
+    }
+
+    await this.auditService.log({
+      userId: actor.userId,
+      module: 'teachers',
+      action: 'TEACHER_CLOCK_IN',
+      entityType: 'TEACHER',
+      entityId: teacher.id,
+      details: {
+        teacherCode: teacher.teacherCode,
+        date: dateIso,
+        status: evalResult.finalStatus,
+        lateMinutes: evalResult.lateMinutes,
+      },
+    });
+
+    return this.buildClockResponse(teacher.id, rule, dateIso);
+  }
+
+  async clockOutTeacher(actor: AuthenticatedUser, dto: TeacherClockDto) {
+    const teacher = await this.prisma.teacher.findFirst({
+      where: { teacherCode: { equals: dto.teacherCode.trim(), mode: 'insensitive' } },
+    });
+    if (!teacher) {
+      throw new NotFoundException(`No teacher found with ID "${dto.teacherCode.trim()}".`);
+    }
+
+    const rule = await this.getTeacherLateRule();
+    const now = new Date();
+    const { dateIso, minutesOfDay } = this.getZonedDateAndMinutes(now, rule.timezone);
+    const targetDate = new Date(dateIso);
+
+    const existing = await this.prisma.teacherAttendanceRecord.findUnique({
+      where: { teacherId_attendanceDate: { teacherId: teacher.id, attendanceDate: targetDate } },
+    });
+    if (!existing || !existing.checkInTime) {
+      throw new BadRequestException(`${teacher.fullName} has not clocked in today.`);
+    }
+    if (existing.checkOutTime) {
+      throw new BadRequestException(`${teacher.fullName} has already clocked out today.`);
+    }
+
+    const halfDayCutoffMin = this.toMinutes(rule.halfDayDepartureThreshold);
+    const isEarlyHalfDay = minutesOfDay < halfDayCutoffMin;
+    const nextStatus = isEarlyHalfDay ? AttendanceStatus.HALF_DAY : existing.status;
+    const nextRemarks = isEarlyHalfDay
+      ? [dto.remarks ?? existing.remarks, `Early departure before ${rule.halfDayDepartureThreshold}`]
+          .filter(Boolean)
+          .join(' | ')
+      : dto.remarks ?? existing.remarks;
+
+    await this.prisma.teacherAttendanceRecord.update({
+      where: { id: existing.id },
+      data: {
+        checkOutTime: now,
+        status: nextStatus,
+        remarks: nextRemarks,
+      },
+    });
+
+    await this.auditService.log({
+      userId: actor.userId,
+      module: 'teachers',
+      action: 'TEACHER_CLOCK_OUT',
+      entityType: 'TEACHER',
+      entityId: teacher.id,
+      details: {
+        teacherCode: teacher.teacherCode,
+        date: dateIso,
+        status: nextStatus,
+        isEarlyHalfDay,
+      },
+    });
+
+    return this.buildClockResponse(teacher.id, rule, dateIso);
   }
 
   async exportTeacherAttendance(dateStr: string, format: 'xlsx' | 'csv' | 'pdf') {

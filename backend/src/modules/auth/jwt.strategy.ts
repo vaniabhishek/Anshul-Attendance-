@@ -58,13 +58,15 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       });
     }
 
-    // Check configurable inactivity timeout (default: 60 seconds = 1 minute)
+    // Check configurable inactivity timeout (0 or enabled=false means disabled)
     const timeoutSetting = await this.prisma.systemSetting.findUnique({
       where: { key: 'auth.idle_timeout_seconds' },
     });
+    const timeoutJson = timeoutSetting?.valueJson as { enabled?: boolean; seconds?: number } | null;
     const configuredSeconds =
-      (timeoutSetting?.valueJson as { seconds?: number } | null)?.seconds ??
-      Number(process.env.DEFAULT_IDLE_TIMEOUT_SECONDS ?? 60);
+      timeoutJson?.enabled === false
+        ? 0
+        : (timeoutJson?.seconds ?? Number(process.env.DEFAULT_IDLE_TIMEOUT_SECONDS ?? 60));
 
     const now = new Date();
     const idleMs = now.getTime() - session.lastActivityAt.getTime();

@@ -10,44 +10,90 @@ class LocalDbService {
     final dbPath = await getDatabasesPath();
     _db = await openDatabase(
       p.join(dbPath, 'school_attendance_offline.db'),
-      version: 1,
+      version: 2,
       onCreate: (db, version) async {
-        await db.execute('''
-          CREATE TABLE cached_biometrics (
-            subject_id TEXT PRIMARY KEY,
-            subject_type TEXT NOT NULL,
-            vector_json TEXT NOT NULL,
-            updated_at TEXT NOT NULL
-          )
-        ''');
-        await db.execute('''
-          CREATE TABLE offline_sessions (
-            client_session_uuid TEXT PRIMARY KEY,
-            session_date TEXT NOT NULL,
-            academic_year_id TEXT NOT NULL,
-            class_id TEXT NOT NULL,
-            section_id TEXT NOT NULL,
-            mode TEXT NOT NULL,
-            submitted INTEGER NOT NULL DEFAULT 0,
-            synced INTEGER NOT NULL DEFAULT 0
-          )
-        ''');
-        await db.execute('''
-          CREATE TABLE offline_records (
-            client_record_uuid TEXT PRIMARY KEY,
-            client_session_uuid TEXT NOT NULL,
-            student_id TEXT NOT NULL,
-            status TEXT NOT NULL,
-            verification_method TEXT NOT NULL,
-            confidence_score REAL,
-            marked_at TEXT NOT NULL,
-            synced INTEGER NOT NULL DEFAULT 0,
-            UNIQUE(client_session_uuid, student_id)
-          )
-        ''');
+        await _createV1Tables(db);
+        await _createV2Tables(db);
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await _createV2Tables(db);
+        }
       },
     );
     return _db!;
+  }
+
+  Future<void> _createV1Tables(Database db) async {
+    await db.execute('''
+      CREATE TABLE cached_biometrics (
+        subject_id TEXT PRIMARY KEY,
+        subject_type TEXT NOT NULL,
+        vector_json TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE offline_sessions (
+        client_session_uuid TEXT PRIMARY KEY,
+        session_date TEXT NOT NULL,
+        academic_year_id TEXT NOT NULL,
+        class_id TEXT NOT NULL,
+        section_id TEXT NOT NULL,
+        mode TEXT NOT NULL,
+        submitted INTEGER NOT NULL DEFAULT 0,
+        synced INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE offline_records (
+        client_record_uuid TEXT PRIMARY KEY,
+        client_session_uuid TEXT NOT NULL,
+        student_id TEXT NOT NULL,
+        status TEXT NOT NULL,
+        verification_method TEXT NOT NULL,
+        confidence_score REAL,
+        marked_at TEXT NOT NULL,
+        synced INTEGER NOT NULL DEFAULT 0,
+        UNIQUE(client_session_uuid, student_id)
+      )
+    ''');
+  }
+
+  Future<void> _createV2Tables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS cached_masters (
+        id TEXT PRIMARY KEY,
+        type TEXT NOT NULL,
+        parent_id TEXT,
+        name TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS cached_students (
+        id TEXT PRIMARY KEY,
+        admission_number TEXT NOT NULL,
+        roll_number TEXT NOT NULL,
+        full_name TEXT NOT NULL,
+        class_id TEXT,
+        section_id TEXT,
+        class_name TEXT,
+        section_name TEXT,
+        face_enrollment_status TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS cached_teachers (
+        id TEXT PRIMARY KEY,
+        teacher_code TEXT NOT NULL,
+        full_name TEXT NOT NULL,
+        mobile TEXT NOT NULL,
+        status TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )
+    ''');
   }
 
   Future<void> saveBiometricBundle(List<dynamic> items) async {
@@ -191,5 +237,186 @@ class LocalDbService {
       );
     }
     await batch.commit(noResult: true);
+  }
+
+  Future<void> saveMasters(
+    String type,
+    List<Map<String, dynamic>> items, {
+    String? parentId,
+  }) async {
+    final db = await database;
+    final now = DateTime.now().toIso8601String();
+    final batch = db.batch();
+    for (final item in items) {
+      batch.insert(
+        'cached_masters',
+        {
+          'id': item['id'],
+          'type': type,
+          'parent_id': parentId,
+          'name': item['name'],
+          'updated_at': now,
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    }
+    await batch.commit(noResult: true);
+  }
+
+  Future<List<Map<String, dynamic>>> loadMasters(
+    String type, {
+    String? parentId,
+  }) async {
+    final db = await database;
+    if (parentId != null) {
+      return db.query(
+        'cached_masters',
+        where: 'type = ? AND parent_id = ?',
+        whereArgs: [type, parentId],
+      );
+    }
+    return db.query('cached_masters', where: 'type = ?', whereArgs: [type]);
+  }
+
+  Future<void> saveStudents(List<Map<String, dynamic>> items) async {
+    final db = await database;
+    final now = DateTime.now().toIso8601String();
+    final batch = db.batch();
+    for (final s in items) {
+      batch.insert(
+        'cached_students',
+        {
+          'id': s['id'],
+          'admission_number': (s['admissionNumber'] ?? '').toString(),
+          'roll_number': (s['rollNumber'] ?? '').toString(),
+          'full_name': (s['fullName'] ?? '').toString(),
+          'class_id': s['classId'],
+          'section_id': s['sectionId'],
+          'class_name': s['classMaster']?['name'] ?? s['class_name'] ?? '',
+          'section_name': s['section']?['name'] ?? s['section_name'] ?? '',
+          'face_enrollment_status':
+              (s['faceEnrollmentStatus'] ?? 'NOT_ENROLLED').toString(),
+          'updated_at': now,
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    }
+    await batch.commit(noResult: true);
+  }
+
+  Future<List<Map<String, dynamic>>> searchCachedStudents({
+    String? search,
+    int limit = 40,
+  }) async {
+    final db = await database;
+    final q = (search ?? '').trim();
+    final rows = q.isEmpty
+        ? await db.query('cached_students', orderBy: 'full_name ASC', limit: limit)
+        : await db.query(
+            'cached_students',
+            where:
+                'LOWER(full_name) LIKE ? OR LOWER(admission_number) LIKE ? OR LOWER(roll_number) LIKE ?',
+            whereArgs: [
+              '%${q.toLowerCase()}%',
+              '%${q.toLowerCase()}%',
+              '%${q.toLowerCase()}%',
+            ],
+            orderBy: 'full_name ASC',
+            limit: limit,
+          );
+    return rows
+        .map((r) => {
+              'id': r['id'],
+              'admissionNumber': r['admission_number'],
+              'rollNumber': r['roll_number'],
+              'fullName': r['full_name'],
+              'classId': r['class_id'],
+              'sectionId': r['section_id'],
+              'classMaster': {'name': r['class_name']},
+              'section': {'name': r['section_name']},
+              'faceEnrollmentStatus': r['face_enrollment_status'],
+            })
+        .toList();
+  }
+
+  Future<Map<String, dynamic>?> getCachedStudentById(String id) async {
+    final db = await database;
+    final rows = await db.query(
+      'cached_students',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    final r = rows.first;
+    return {
+      'id': r['id'],
+      'fullName': r['full_name'],
+      'classId': r['class_id'],
+      'sectionId': r['section_id'],
+      'className': r['class_name'],
+      'sectionName': r['section_name'],
+    };
+  }
+
+  Future<void> saveTeachers(List<Map<String, dynamic>> items) async {
+    final db = await database;
+    final now = DateTime.now().toIso8601String();
+    final batch = db.batch();
+    for (final t in items) {
+      batch.insert(
+        'cached_teachers',
+        {
+          'id': t['id'],
+          'teacher_code': (t['teacherCode'] ?? '').toString(),
+          'full_name': (t['fullName'] ?? '').toString(),
+          'mobile': (t['mobile'] ?? '').toString(),
+          'status': (t['status'] ?? 'ACTIVE').toString(),
+          'updated_at': now,
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    }
+    await batch.commit(noResult: true);
+  }
+
+  Future<List<Map<String, dynamic>>> loadCachedTeachers() async {
+    final db = await database;
+    final rows = await db.query('cached_teachers', orderBy: 'teacher_code ASC');
+    return rows
+        .map((r) => {
+              'id': r['id'],
+              'teacherCode': r['teacher_code'],
+              'fullName': r['full_name'],
+              'mobile': r['mobile'],
+              'status': r['status'],
+            })
+        .toList();
+  }
+
+  Future<Map<String, int>> getCacheStats() async {
+    final db = await database;
+    final students = Sqflite.firstIntValue(
+          await db.rawQuery('SELECT COUNT(*) FROM cached_students'),
+        ) ??
+        0;
+    final teachers = Sqflite.firstIntValue(
+          await db.rawQuery('SELECT COUNT(*) FROM cached_teachers'),
+        ) ??
+        0;
+    final faces = Sqflite.firstIntValue(
+          await db.rawQuery('SELECT COUNT(*) FROM cached_biometrics'),
+        ) ??
+        0;
+    final pendingSessions = Sqflite.firstIntValue(
+          await db.rawQuery('SELECT COUNT(*) FROM offline_sessions WHERE synced = 0'),
+        ) ??
+        0;
+    return {
+      'students': students,
+      'teachers': teachers,
+      'faces': faces,
+      'pendingSessions': pendingSessions,
+    };
   }
 }

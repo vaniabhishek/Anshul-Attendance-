@@ -726,7 +726,7 @@ export const AcademicsPage: React.FC = () => {
               <Button type="submit">Assign Teacher</Button>
             </form>
             <p className="text-xs text-slate-500">
-              Active students loaded in filter scope: {students.length} (full student onboarding & bulk transfer available in Phase 3).
+              Active students loaded in filter scope: {students.length}.
             </p>
           </Card>
 

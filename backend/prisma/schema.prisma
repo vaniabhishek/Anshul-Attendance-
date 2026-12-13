@@ -63,6 +63,7 @@ enum AttendanceStatus {
   PRESENT
   ABSENT
   LATE
+  HALF_DAY
   LEAVE
   MANUAL
   PENDING_REVIEW

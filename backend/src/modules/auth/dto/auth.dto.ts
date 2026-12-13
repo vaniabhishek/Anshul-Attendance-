@@ -8,7 +8,7 @@ export class PinLoginDto {
   username!: string;
 
   @IsString()
-  @Matches(/^\d{6}$/, { message: 'PIN must be exactly 6 digits' })
+  @Matches(/^\d{4,6}$/, { message: 'PIN must be 4 to 6 digits' })
   pin!: string;
 
   @IsString()
@@ -32,16 +32,16 @@ export class PinLoginDto {
 
 export class ResetOwnPinDto {
   @IsString()
-  @Matches(/^\d{6}$/, { message: 'Current PIN must be exactly 6 digits' })
+  @Matches(/^\d{4,6}$/, { message: 'Current PIN must be 4 to 6 digits' })
   currentPin!: string;
 
   @IsString()
-  @Matches(/^\d{6}$/, { message: 'New PIN must be exactly 6 digits' })
+  @Matches(/^\d{4,6}$/, { message: 'New PIN must be 4 to 6 digits' })
   newPin!: string;
 }
 
 export class AdminResetPinDto {
   @IsString()
-  @Matches(/^\d{6}$/, { message: 'New PIN must be exactly 6 digits' })
+  @Matches(/^\d{4,6}$/, { message: 'New PIN must be 4 to 6 digits' })
   newPin!: string;
 }

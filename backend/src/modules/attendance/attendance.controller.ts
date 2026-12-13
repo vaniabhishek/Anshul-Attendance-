@@ -7,6 +7,7 @@ import {
 import { AttendanceService } from './attendance.service';
 import {
   CreateSessionDto,
+  MarkStudentBulkDto,
   MarkStudentRecordDto,
   OverrideRecordDto,
   RecognizeInSessionDto,
@@ -61,6 +62,16 @@ export class AttendanceController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.attendance.markManualRecord(id, dto, user.userId);
+  }
+
+  @Post('sessions/:id/manual-bulk')
+  @RequirePermissions('attendance:mark')
+  markManualBulk(
+    @Param('id') id: string,
+    @Body() dto: MarkStudentBulkDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.attendance.markManualBulk(id, dto, user.userId);
   }
 
   @Post('sessions/:id/submit')

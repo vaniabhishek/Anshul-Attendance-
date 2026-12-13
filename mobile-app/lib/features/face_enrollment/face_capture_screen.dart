@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:camera/camera.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'package:image/image.dart' as img;
@@ -29,6 +31,9 @@ class FaceCaptureScreen extends StatefulWidget {
 
 class _FaceCaptureScreenState extends State<FaceCaptureScreen> {
   CameraController? _cameraController;
+  List<CameraDescription> _cameras = [];
+  int _cameraIndex = 0;
+  bool _switchingCamera = false;
   final FaceDetector _faceDetector = FaceDetector(
     options: FaceDetectorOptions(
       enableClassification: true,
@@ -54,23 +59,56 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen> {
 
   Future<void> _initPipeline() async {
     await Future.wait([_mlService.initialize(), _antiSpoof.initialize()]);
-    final cameras = await availableCameras();
-    if (cameras.isEmpty) {
+    _cameras = await availableCameras();
+    if (_cameras.isEmpty) {
       setState(() => _statusMessage = 'No camera available on device.');
       return;
     }
-    final front = cameras.firstWhere(
+    final frontIdx = _cameras.indexWhere(
       (c) => c.lensDirection == CameraLensDirection.front,
-      orElse: () => cameras.first,
     );
-    _cameraController = CameraController(
-      front,
+    await _startCamera(frontIdx >= 0 ? frontIdx : 0);
+  }
+
+  Future<void> _startCamera(int index) async {
+    if (_cameras.isEmpty) return;
+    final prev = _cameraController;
+    _cameraController = null;
+    if (mounted) setState(() {});
+
+    if (prev != null) {
+      if (prev.value.isStreamingImages) {
+        await prev.stopImageStream();
+      }
+      await prev.dispose();
+    }
+
+    final controller = CameraController(
+      _cameras[index],
       ResolutionPreset.medium,
       enableAudio: false,
-      imageFormatGroup: ImageFormatGroup.yuv420,
+      imageFormatGroup: Platform.isAndroid
+          ? ImageFormatGroup.nv21
+          : ImageFormatGroup.bgra8888,
     );
-    await _cameraController!.initialize();
+    await controller.initialize();
+    _cameraController = controller;
+    _cameraIndex = index;
+    if (!_mlService.isModelLoaded) {
+      _statusMessage = 'Warning: Face ML model failed to load.';
+    }
     if (mounted) setState(() {});
+  }
+
+  Future<void> _switchCamera() async {
+    if (_cameras.length < 2 || _switchingCamera || _isSubmitting) return;
+    setState(() => _switchingCamera = true);
+    try {
+      final nextIndex = (_cameraIndex + 1) % _cameras.length;
+      await _startCamera(nextIndex);
+    } finally {
+      if (mounted) setState(() => _switchingCamera = false);
+    }
   }
 
   Future<void> _startGuidedCapture() async {
@@ -85,25 +123,49 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen> {
       if (_isProcessing || _isSubmitting || _liveness.isComplete) return;
       _isProcessing = true;
       try {
-        final rgb = CameraImageConverter.toRgbImage(image);
-        if (rgb == null) return;
+        final sensorOrientation = _cameras.isNotEmpty
+            ? _cameras[_cameraIndex].sensorOrientation
+            : 0;
+        final rotation = InputImageRotationValue.fromRawValue(sensorOrientation) ??
+            InputImageRotation.rotation0deg;
+
+        final Uint8List bytes;
+        if (image.planes.length == 1) {
+          bytes = image.planes[0].bytes;
+        } else {
+          final allBytes = WriteBuffer();
+          for (final plane in image.planes) {
+            allBytes.putUint8List(plane.bytes);
+          }
+          bytes = allBytes.done().buffer.asUint8List();
+        }
+        final format = Platform.isIOS
+            ? InputImageFormat.bgra8888
+            : InputImageFormat.nv21;
 
         final inputImage = InputImage.fromBytes(
-          bytes: image.planes[0].bytes,
+          bytes: bytes,
           metadata: InputImageMetadata(
             size: Size(image.width.toDouble(), image.height.toDouble()),
-            rotation: InputImageRotation.rotation0deg,
-            format: InputImageFormat.nv21,
+            rotation: rotation,
+            format: format,
             bytesPerRow: image.planes[0].bytesPerRow,
           ),
         );
         final faces = await _faceDetector.processImage(inputImage);
         if (faces.length != 1) {
           if (mounted) {
-            setState(() => _statusMessage = 'Ensure exactly 1 face is in frame.');
+            setState(() => _statusMessage =
+                'Step ${_liveness.currentStepIndex + 1}/${_liveness.totalSteps}: ${_liveness.currentPose.instruction}\n(Faces detected: ${faces.length} — keep 1 face centered)');
           }
           return;
         }
+
+        final rgb = CameraImageConverter.toRgbImage(
+          image,
+          rotationDegrees: sensorOrientation,
+        );
+        if (rgb == null) return;
 
         final face = faces.first;
         final box = face.boundingBox;
@@ -136,9 +198,15 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen> {
             await _cameraController?.stopImageStream();
             await _submitEnrollment();
           } else if (mounted) {
-            setState(() => _statusMessage = _liveness.currentPose.instruction);
+            setState(() => _statusMessage =
+                'Step ${_liveness.currentStepIndex + 1}/${_liveness.totalSteps}: ${_liveness.currentPose.instruction}');
           }
+        } else if (mounted) {
+          setState(() => _statusMessage =
+              'Step ${_liveness.currentStepIndex + 1}/${_liveness.totalSteps}: ${_liveness.currentPose.instruction}');
         }
+      } catch (e) {
+        debugPrint('Face capture frame error: $e');
       } finally {
         _isProcessing = false;
       }
@@ -189,7 +257,17 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text('Face Enroll: ${widget.subjectName}')),
+      appBar: AppBar(
+        title: Text('Face Enroll: ${widget.subjectName}'),
+        actions: [
+          if (_cameras.length > 1)
+            IconButton(
+              onPressed: _switchingCamera ? null : _switchCamera,
+              icon: const Icon(Icons.cameraswitch),
+              tooltip: 'Switch Camera (Front / Back)',
+            ),
+        ],
+      ),
       body: Column(
         children: [
           Expanded(

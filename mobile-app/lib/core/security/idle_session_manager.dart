@@ -24,9 +24,10 @@ class IdleSessionManager extends ChangeNotifier {
   int get timeoutSeconds => _timeoutSeconds;
   int get secondsRemaining => _secondsRemaining;
   bool get isActive => _active;
+  bool get isEnabled => _timeoutSeconds > 0;
 
   void start(int serverTimeoutSeconds) {
-    _timeoutSeconds = serverTimeoutSeconds > 0 ? serverTimeoutSeconds : 60;
+    _timeoutSeconds = serverTimeoutSeconds > 0 ? serverTimeoutSeconds : 0;
     _secondsRemaining = _timeoutSeconds;
     _lastActivity = DateTime.now();
     _lastHeartbeat = DateTime.now();
@@ -40,8 +41,10 @@ class IdleSessionManager extends ChangeNotifier {
   void recordActivity() {
     if (!_active) return;
     _lastActivity = DateTime.now();
-    _secondsRemaining = _timeoutSeconds;
-    notifyListeners();
+    if (_timeoutSeconds > 0) {
+      _secondsRemaining = _timeoutSeconds;
+      notifyListeners();
+    }
   }
 
   void stop() {
@@ -55,15 +58,17 @@ class IdleSessionManager extends ChangeNotifier {
     if (!_active) return;
 
     final elapsed = DateTime.now().difference(_lastActivity).inSeconds;
-    _secondsRemaining = (_timeoutSeconds - elapsed).clamp(0, _timeoutSeconds);
-    notifyListeners();
+    if (_timeoutSeconds > 0) {
+      _secondsRemaining = (_timeoutSeconds - elapsed).clamp(0, _timeoutSeconds);
+      notifyListeners();
 
-    if (_secondsRemaining <= 0) {
-      stop();
-      await onSessionExpired(
-        'Session locked after $_timeoutSeconds seconds of inactivity.',
-      );
-      return;
+      if (_secondsRemaining <= 0) {
+        stop();
+        await onSessionExpired(
+          'Session locked after $_timeoutSeconds seconds of inactivity.',
+        );
+        return;
+      }
     }
 
     final sinceHeartbeat = DateTime.now().difference(_lastHeartbeat).inSeconds;
@@ -71,7 +76,10 @@ class IdleSessionManager extends ChangeNotifier {
       _lastHeartbeat = DateTime.now();
       final updatedTimeout = await onHeartbeat!.call();
       if (updatedTimeout != null && updatedTimeout != _timeoutSeconds) {
-        _timeoutSeconds = updatedTimeout;
+        _timeoutSeconds = updatedTimeout > 0 ? updatedTimeout : 0;
+        _secondsRemaining = _timeoutSeconds;
+        _lastActivity = DateTime.now();
+        notifyListeners();
       }
     }
   }

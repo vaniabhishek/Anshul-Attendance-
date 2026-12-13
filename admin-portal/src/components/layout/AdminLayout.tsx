@@ -26,19 +26,18 @@ interface NavItem {
   to: string;
   label: string;
   icon: React.ReactNode;
-  phaseBadge?: string;
 }
 
 const NAV_ITEMS: NavItem[] = [
   { to: '/', label: 'Dashboard', icon: <LayoutDashboard className="h-4 w-4" /> },
-  { to: '/students', label: 'Students', icon: <GraduationCap className="h-4 w-4" />, phaseBadge: 'P3' },
-  { to: '/academics', label: 'Classes & Sections', icon: <BookOpen className="h-4 w-4" />, phaseBadge: 'P2' },
-  { to: '/teachers', label: 'Teachers', icon: <Users className="h-4 w-4" />, phaseBadge: 'P3' },
-  { to: '/face-enrollment', label: 'Face Enrollment', icon: <Camera className="h-4 w-4" />, phaseBadge: 'P4' },
-  { to: '/attendance', label: 'Attendance Review', icon: <CheckSquare className="h-4 w-4" />, phaseBadge: 'P6-7' },
-  { to: '/reports', label: 'Reports', icon: <FileSpreadsheet className="h-4 w-4" />, phaseBadge: 'P8' },
-  { to: '/notifications', label: 'Email & SMS', icon: <MessageSquare className="h-4 w-4" />, phaseBadge: 'P9' },
-  { to: '/analytics', label: 'Analytics', icon: <BarChart3 className="h-4 w-4" />, phaseBadge: 'P11' },
+  { to: '/students', label: 'Students', icon: <GraduationCap className="h-4 w-4" /> },
+  { to: '/academics', label: 'Classes & Sections', icon: <BookOpen className="h-4 w-4" /> },
+  { to: '/teachers', label: 'Teachers', icon: <Users className="h-4 w-4" /> },
+  { to: '/face-enrollment', label: 'Face Enrollment', icon: <Camera className="h-4 w-4" /> },
+  { to: '/attendance', label: 'Attendance Review', icon: <CheckSquare className="h-4 w-4" /> },
+  { to: '/reports', label: 'Reports', icon: <FileSpreadsheet className="h-4 w-4" /> },
+  { to: '/notifications', label: 'Email & SMS', icon: <MessageSquare className="h-4 w-4" /> },
+  { to: '/analytics', label: 'Analytics', icon: <BarChart3 className="h-4 w-4" /> },
   { to: '/settings', label: 'Settings & RBAC', icon: <Settings className="h-4 w-4" /> },
 ];
 
@@ -67,12 +66,14 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
       >
         <div className="flex h-16 items-center justify-between border-b border-slate-200 px-5">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-600 text-white font-bold">
-              SA
-            </div>
+            <img
+              src="/school-logo.jpg"
+              alt="Anshul Vidhya Mandir Bhabra"
+              className="h-9 w-9 rounded-lg object-cover"
+            />
             <div>
-              <p className="text-sm font-semibold text-slate-900 leading-tight">School Attendance</p>
-              <p className="text-[11px] text-slate-500">AI Biometric Portal</p>
+              <p className="text-sm font-semibold text-slate-900 leading-tight">Anshul CheckIn</p>
+              <p className="text-[11px] text-slate-500">Daily Attendance Made Easy</p>
             </div>
           </div>
           <button className="lg:hidden text-slate-500" onClick={() => setSidebarOpen(false)}>
@@ -99,11 +100,6 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
                 {item.icon}
                 {item.label}
               </span>
-              {item.phaseBadge && (
-                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">
-                  {item.phaseBadge}
-                </span>
-              )}
             </NavLink>
           ))}
         </nav>
@@ -152,15 +148,17 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
               <Menu className="h-5 w-5" />
             </button>
             <h1 className="text-base font-semibold text-slate-800">
-              Administration Control Center
+              Anshul Vidhya Mandir Bhabra
             </h1>
           </div>
 
           <div className="flex items-center gap-3">
-            <Badge tone={isWarning ? 'red' : 'blue'}>
-              <Clock className="mr-1 h-3 w-3" />
-              Idle Auto-Lock: {secondsRemaining}s / {idleTimeoutSeconds}s
-            </Badge>
+            {idleTimeoutSeconds > 0 && (
+              <Badge tone={isWarning ? 'red' : 'blue'}>
+                <Clock className="mr-1 h-3 w-3" />
+                Idle Auto-Lock: {secondsRemaining}s / {idleTimeoutSeconds}s
+              </Badge>
+            )}
           </div>
         </header>
 

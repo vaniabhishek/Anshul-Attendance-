@@ -66,7 +66,7 @@ export class CreateTeacherDto {
 
   @IsOptional()
   @IsString()
-  @Matches(/^\d{6}$/, { message: 'Login PIN must be exactly 6 digits' })
+  @Matches(/^\d{4,6}$/, { message: 'Login PIN must be 4 to 6 digits' })
   loginPin?: string;
 
   @IsOptional()
@@ -111,7 +111,7 @@ export class ProvisionTeacherPinDto {
   username?: string;
 
   @IsString()
-  @Matches(/^\d{6}$/, { message: 'PIN must be exactly 6 digits' })
+  @Matches(/^\d{4,6}$/, { message: 'PIN must be 4 to 6 digits' })
   pin!: string;
 }
 
@@ -149,4 +149,16 @@ export class MarkTeacherAttendanceBatchDto {
   @ValidateNested({ each: true })
   @Type(() => MarkTeacherAttendanceItemDto)
   records!: MarkTeacherAttendanceItemDto[];
+}
+
+export class TeacherClockDto {
+  @IsString()
+  @MinLength(2)
+  @MaxLength(40)
+  teacherCode!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(250)
+  remarks?: string;
 }

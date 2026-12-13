@@ -52,7 +52,7 @@ class _SchoolAttendanceAppState extends State<SchoolAttendanceApp> {
     if (!mounted) return;
     setState(() {
       _session = null;
-      _statusNotice = 'Signed out cleanly.';
+      _statusNotice = null;
     });
   }
 
@@ -69,9 +69,11 @@ class _SchoolAttendanceAppState extends State<SchoolAttendanceApp> {
       onPointerDown: (_) => _idleManager.recordActivity(),
       onPointerMove: (_) => _idleManager.recordActivity(),
       child: MaterialApp(
-        title: 'School Attendance System',
+        title: 'Anshul - CheckIn App',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light(),
+        darkTheme: AppTheme.dark(),
+        themeMode: ThemeMode.system,
         home: _session == null
             ? PinLoginScreen(
                 authService: _authService,

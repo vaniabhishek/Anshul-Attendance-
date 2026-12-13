@@ -76,12 +76,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const interval = window.setInterval(async () => {
       const elapsedSec = Math.floor((Date.now() - lastActivityRef.current) / 1000);
-      const remaining = Math.max(0, idleTimeoutSeconds - elapsedSec);
-      setSecondsRemaining(remaining);
+      if (idleTimeoutSeconds > 0) {
+        const remaining = Math.max(0, idleTimeoutSeconds - elapsedSec);
+        setSecondsRemaining(remaining);
 
-      if (remaining <= 0) {
-        await logout(`Logged out after ${idleTimeoutSeconds}s of inactivity.`);
-        return;
+        if (remaining <= 0) {
+          await logout(`Logged out after ${idleTimeoutSeconds}s of inactivity.`);
+          return;
+        }
+      } else {
+        setSecondsRemaining(0);
       }
 
       // Send sliding heartbeat every ~20s while user is actively interacting

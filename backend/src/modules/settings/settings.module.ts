@@ -35,9 +35,36 @@ export class SettingsService {
     }
 
     if (dto.key === 'auth.idle_timeout_seconds') {
+      const enabled = dto.valueJson.enabled;
+      if (enabled !== undefined && typeof enabled !== 'boolean') {
+        throw new BadRequestException('Idle timeout enabled flag must be a boolean.');
+      }
       const seconds = Number(dto.valueJson.seconds);
       if (!Number.isInteger(seconds) || seconds < 15 || seconds > 86400) {
         throw new BadRequestException('Idle timeout seconds must be an integer between 15 and 86400.');
+      }
+    }
+
+    if (dto.key === 'attendance.late_rule.teacher') {
+      const hhmm = /^([01]\d|2[0-3]):[0-5]\d$/;
+      for (const field of [
+        'reportingTime',
+        'graceCutoffTime',
+        'closingTime',
+        'halfDayDepartureThreshold',
+      ]) {
+        const val = dto.valueJson[field];
+        if (typeof val !== 'string' || !hhmm.test(val)) {
+          throw new BadRequestException(`${field} must be in HH:mm 24-hour format.`);
+        }
+      }
+      const threshold = Number(dto.valueJson.latePenaltyThreshold);
+      const deduction = Number(dto.valueJson.latePenaltyDeductionDays);
+      if (!Number.isInteger(threshold) || threshold < 1 || threshold > 31) {
+        throw new BadRequestException('latePenaltyThreshold must be an integer between 1 and 31.');
+      }
+      if (Number.isNaN(deduction) || deduction < 0 || deduction > 5) {
+        throw new BadRequestException('latePenaltyDeductionDays must be between 0 and 5.');
       }
     }
 

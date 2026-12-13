@@ -1,4 +1,6 @@
+import 'dart:io';
 import 'package:camera/camera.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'package:image/image.dart' as img;
@@ -10,18 +12,18 @@ import '../../core/storage/local_db_service.dart';
 import '../../core/storage/sync_service.dart';
 
 class AttendanceScannerScreen extends StatefulWidget {
-  final String academicYearId;
-  final String classId;
-  final String sectionId;
+  final String? academicYearId;
+  final String? classId;
+  final String? sectionId;
   final String classLabel;
   final String authToken;
 
   const AttendanceScannerScreen({
     super.key,
-    required this.academicYearId,
-    required this.classId,
-    required this.sectionId,
-    required this.classLabel,
+    this.academicYearId,
+    this.classId,
+    this.sectionId,
+    this.classLabel = 'Face Attendance',
     required this.authToken,
   });
 
@@ -32,7 +34,8 @@ class AttendanceScannerScreen extends StatefulWidget {
 
 class _AttendanceScannerScreenState extends State<AttendanceScannerScreen> {
   final _uuid = const Uuid();
-  late final String _sessionUuid;
+  final Map<String, String> _sessionUuidsByClassSection = {};
+  String? _defaultAcademicYearId;
   final LocalDbService _localDb = LocalDbService();
   final MLService _mlService = MLService();
   final AntiSpoofingService _antiSpoof = AntiSpoofingService();
@@ -41,70 +44,139 @@ class _AttendanceScannerScreenState extends State<AttendanceScannerScreen> {
   );
 
   CameraController? _cameraController;
+  List<CameraDescription> _cameras = [];
+  int _cameraIndex = 0;
+  bool _switchingCamera = false;
   Map<String, List<double>> _enrolledVectors = {};
   final Map<String, double> _markedStudents = {};
   final Map<String, DateTime> _cooldowns = {};
   bool _isProcessing = false;
+  bool _showingPopup = false;
   String _hudMessage = 'Initializing scanner...';
 
   @override
   void initState() {
     super.initState();
-    _sessionUuid = _uuid.v4();
     _initScanner();
   }
 
   Future<void> _initScanner() async {
     await Future.wait([_mlService.initialize(), _antiSpoof.initialize()]);
-    await _localDb.upsertOfflineSession(
-      clientSessionUuid: _sessionUuid,
-      sessionDate: DateTime.now().toIso8601String().split('T').first,
-      academicYearId: widget.academicYearId,
-      classId: widget.classId,
-      sectionId: widget.sectionId,
-    );
     _enrolledVectors = await _localDb.loadStudentVectors();
+    if (_enrolledVectors.isEmpty) {
+      try {
+        final sync = OfflineSyncService(
+          localDb: _localDb,
+          getToken: () => widget.authToken,
+        );
+        await sync.pullDirectoryAndMasters();
+        await sync.pullBiometrics();
+        _enrolledVectors = await _localDb.loadStudentVectors();
+      } catch (_) {}
+    }
 
-    final cameras = await availableCameras();
-    if (cameras.isNotEmpty) {
-      _cameraController = CameraController(
-        cameras.first,
-        ResolutionPreset.medium,
-        enableAudio: false,
-        imageFormatGroup: ImageFormatGroup.yuv420,
+    final years = await _localDb.loadMasters('YEAR');
+    _defaultAcademicYearId =
+        widget.academicYearId ?? (years.isNotEmpty ? years.first['id'] as String : null);
+
+    _cameras = await availableCameras();
+    if (_cameras.isNotEmpty) {
+      final frontIdx = _cameras.indexWhere(
+        (c) => c.lensDirection == CameraLensDirection.front,
       );
-      await _cameraController!.initialize();
-      await _cameraController!.startImageStream(_processFrame);
+      await _startCamera(frontIdx >= 0 ? frontIdx : 0);
     }
 
     if (mounted) {
       setState(() {
         _hudMessage = _enrolledVectors.isEmpty
-            ? 'No cached faces. Tap Sync to download vectors.'
+            ? 'No enrolled faces found. Enroll a student face or tap Sync.'
             : 'Ready — scan students one by one (${_enrolledVectors.length} enrolled).';
       });
     }
   }
 
+  Future<void> _startCamera(int index) async {
+    if (_cameras.isEmpty) return;
+    final prev = _cameraController;
+    _cameraController = null;
+    if (mounted) setState(() {});
+
+    if (prev != null) {
+      if (prev.value.isStreamingImages) {
+        await prev.stopImageStream();
+      }
+      await prev.dispose();
+    }
+
+    final controller = CameraController(
+      _cameras[index],
+      ResolutionPreset.medium,
+      enableAudio: false,
+      imageFormatGroup: Platform.isAndroid
+          ? ImageFormatGroup.nv21
+          : ImageFormatGroup.bgra8888,
+    );
+    await controller.initialize();
+    await controller.startImageStream(_processFrame);
+    _cameraController = controller;
+    _cameraIndex = index;
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _switchCamera() async {
+    if (_cameras.length < 2 || _switchingCamera) return;
+    setState(() => _switchingCamera = true);
+    try {
+      final nextIndex = (_cameraIndex + 1) % _cameras.length;
+      await _startCamera(nextIndex);
+    } finally {
+      if (mounted) setState(() => _switchingCamera = false);
+    }
+  }
+
   Future<void> _processFrame(CameraImage image) async {
-    if (_isProcessing || _enrolledVectors.isEmpty) return;
+    if (_isProcessing || _showingPopup || _enrolledVectors.isEmpty) return;
     _isProcessing = true;
     try {
-      final rgb = CameraImageConverter.toRgbImage(image);
-      if (rgb == null) return;
+      final sensorOrientation = _cameras.isNotEmpty
+          ? _cameras[_cameraIndex].sensorOrientation
+          : 0;
+      final rotation = InputImageRotationValue.fromRawValue(sensorOrientation) ??
+          InputImageRotation.rotation0deg;
+
+      final Uint8List bytes;
+      if (image.planes.length == 1) {
+        bytes = image.planes[0].bytes;
+      } else {
+        final allBytes = WriteBuffer();
+        for (final plane in image.planes) {
+          allBytes.putUint8List(plane.bytes);
+        }
+        bytes = allBytes.done().buffer.asUint8List();
+      }
+      final format = Platform.isIOS
+          ? InputImageFormat.bgra8888
+          : InputImageFormat.nv21;
 
       final inputImage = InputImage.fromBytes(
-        bytes: image.planes[0].bytes,
+        bytes: bytes,
         metadata: InputImageMetadata(
           size: Size(image.width.toDouble(), image.height.toDouble()),
-          rotation: InputImageRotation.rotation0deg,
-          format: InputImageFormat.nv21,
+          rotation: rotation,
+          format: format,
           bytesPerRow: image.planes[0].bytesPerRow,
         ),
       );
 
       final faces = await _faceDetector.processImage(inputImage);
       if (faces.length != 1) return;
+
+      final rgb = CameraImageConverter.toRgbImage(
+        image,
+        rotationDegrees: sensorOrientation,
+      );
+      if (rgb == null) return;
 
       final box = faces.first.boundingBox;
       final spoof = _antiSpoof.checkLiveness(
@@ -137,21 +209,46 @@ class _AttendanceScannerScreenState extends State<AttendanceScannerScreen> {
         }
         _cooldowns[match.subjectId] = DateTime.now();
 
+        final stu = await _localDb.getCachedStudentById(match.subjectId);
+        final clsId = (stu?['classId'] as String?) ?? widget.classId ?? '';
+        final secId = (stu?['sectionId'] as String?) ?? widget.sectionId ?? '';
+        final yearId = _defaultAcademicYearId ?? widget.academicYearId ?? '';
+        final key = '$clsId|$secId';
+        final sessionUuid = _sessionUuidsByClassSection.putIfAbsent(key, () => _uuid.v4());
+        if (yearId.isNotEmpty && clsId.isNotEmpty && secId.isNotEmpty) {
+          await _localDb.upsertOfflineSession(
+            clientSessionUuid: sessionUuid,
+            sessionDate: DateTime.now().toIso8601String().split('T').first,
+            academicYearId: yearId,
+            classId: clsId,
+            sectionId: secId,
+          );
+        }
+
         await _localDb.upsertOfflineRecord(
           clientRecordUuid: _uuid.v4(),
-          clientSessionUuid: _sessionUuid,
+          clientSessionUuid: sessionUuid,
           studentId: match.subjectId,
           status: 'PRESENT',
           verificationMethod: 'FACE_MATCH',
           confidenceScore: match.similarity,
         );
 
+        final stuName = (stu?['fullName'] as String?) ?? match.subjectId;
+        final clsLabel = (stu?['className'] ?? '').toString().isNotEmpty
+            ? '${stu?['className']}-${stu?['sectionName'] ?? ''}'
+            : '';
         if (mounted) {
           setState(() {
             _markedStudents[match.subjectId] = match.similarity;
             _hudMessage =
-                'Matched ${match.subjectId} (${(match.similarity * 100).toStringAsFixed(1)}%)';
+                'Marked PRESENT: $stuName (${(match.similarity * 100).toStringAsFixed(1)}%)';
           });
+          await _showAttendanceMarkedPopup(
+            name: stuName,
+            subtitle: clsLabel.isNotEmpty ? 'Class: $clsLabel' : 'Student',
+            status: 'PRESENT',
+          );
         }
       }
     } finally {
@@ -189,6 +286,81 @@ class _AttendanceScannerScreenState extends State<AttendanceScannerScreen> {
     }
   }
 
+  Future<void> _showAttendanceMarkedPopup({
+    required String name,
+    required String subtitle,
+    required String status,
+  }) async {
+    if (!mounted || _showingPopup) return;
+    _showingPopup = true;
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: true,
+        builder: (dialogCtx) {
+          Future.delayed(const Duration(milliseconds: 1800), () {
+            if (dialogCtx.mounted && Navigator.of(dialogCtx).canPop()) {
+              Navigator.of(dialogCtx).pop();
+            }
+          });
+          return Dialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            child: Padding(
+              padding: const EdgeInsets.all(22),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.check_circle_rounded,
+                    color: Color(0xFF15803D),
+                    size: 56,
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    name,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 19,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    subtitle,
+                    style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFDCFCE7),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      'Attendance Marked: $status',
+                      style: const TextStyle(
+                        color: Color(0xFF15803D),
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  const Text(
+                    'Ready for next scan...',
+                    style: TextStyle(fontSize: 12, color: Color(0xFF475569)),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      );
+    } finally {
+      _showingPopup = false;
+    }
+  }
+
   @override
   void dispose() {
     _cameraController?.dispose();
@@ -204,6 +376,12 @@ class _AttendanceScannerScreenState extends State<AttendanceScannerScreen> {
       appBar: AppBar(
         title: Text('Scan: ${widget.classLabel}'),
         actions: [
+          if (_cameras.length > 1)
+            IconButton(
+              onPressed: _switchingCamera ? null : _switchCamera,
+              icon: const Icon(Icons.cameraswitch),
+              tooltip: 'Switch Camera (Front / Back)',
+            ),
           IconButton(
             onPressed: _syncNow,
             icon: const Icon(Icons.sync),

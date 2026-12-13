@@ -14,6 +14,7 @@ import { AuditService } from '../audit/audit.service';
 import { BiometricsService } from '../biometrics/biometrics.service';
 import {
   CreateSessionDto,
+  MarkStudentBulkDto,
   MarkStudentRecordDto,
   OverrideRecordDto,
   RecognizeInSessionDto,
@@ -143,6 +144,57 @@ export class AttendanceService {
     }
 
     return this.upsertRecord(session, dto, userId);
+  }
+
+  async markManualBulk(
+    sessionId: string,
+    dto: MarkStudentBulkDto,
+    userId: string,
+  ) {
+    const session = await this.prisma.attendanceSession.findUnique({
+      where: { id: sessionId },
+    });
+    if (!session) throw new NotFoundException('Attendance session not found');
+    if (session.status === 'LOCKED') {
+      throw new BadRequestException('Attendance session is locked');
+    }
+
+    const now = new Date();
+    const method = dto.verificationMethod ?? VerificationMethod.MANUAL_LIST;
+
+    await this.prisma.$transaction(
+      dto.studentIds.map((studentId) =>
+        this.prisma.attendanceRecord.upsert({
+          where: {
+            studentId_attendanceDate: {
+              studentId,
+              attendanceDate: session.sessionDate,
+            },
+          },
+          create: {
+            clientRecordUuid: crypto.randomUUID(),
+            sessionId: session.id,
+            studentId,
+            attendanceDate: session.sessionDate,
+            status: dto.status,
+            verificationMethod: method,
+            checkInTime: dto.status === 'PRESENT' || dto.status === 'LATE' ? now : null,
+            isLate: dto.status === 'LATE',
+            markedById: userId,
+          },
+          update: {
+            status: dto.status,
+            verificationMethod: method,
+            isLate: dto.status === 'LATE',
+            markedById: userId,
+            markedAt: now,
+          },
+        }),
+      ),
+    );
+
+    await this.recomputeSessionCounts(session.id);
+    return this.getSessionDetail(session.id);
   }
 
   private async upsertRecord(

@@ -27,7 +27,11 @@ export class AuthService {
     const setting = await this.prisma.systemSetting.findUnique({
       where: { key: 'auth.idle_timeout_seconds' },
     });
-    const value = (setting?.valueJson as { seconds?: number } | null)?.seconds;
+    const valueJson = setting?.valueJson as { enabled?: boolean; seconds?: number } | null;
+    if (valueJson?.enabled === false) {
+      return 0;
+    }
+    const value = valueJson?.seconds;
     return typeof value === 'number' && value > 0
       ? value
       : this.configService.get<number>('DEFAULT_IDLE_TIMEOUT_SECONDS', 60);

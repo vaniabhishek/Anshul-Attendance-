@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertCircle, Lock, ShieldCheck } from 'lucide-react';
+import { AlertCircle, Lock } from 'lucide-react';
 import { useAuth } from '@/app/AuthContext';
 import { Button, Card, Input } from '@/components/ui/primitives';
 
@@ -11,7 +11,7 @@ export const PinLoginPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
 
   const handleDigitClick = (digit: string) => {
-    if (pin.length < 6) {
+    if (pin.length < 4) {
       setPin((prev) => prev + digit);
     }
   };
@@ -19,8 +19,8 @@ export const PinLoginPage: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (!/^\d{6}$/.test(pin)) {
-      setError('Please enter a valid 6-digit PIN.');
+    if (!/^\d{4}$/.test(pin)) {
+      setError('Please enter a valid 4-digit PIN.');
       return;
     }
     setLoading(true);
@@ -37,12 +37,17 @@ export const PinLoginPage: React.FC = () => {
     <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-100 via-blue-50 to-slate-100 p-4">
       <Card className="w-full max-w-md p-6 sm:p-8 shadow-lg">
         <div className="mb-6 text-center">
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-blue-600 text-white">
-            <ShieldCheck className="h-6 w-6" />
-          </div>
-          <h1 className="text-xl font-bold text-slate-900">School Admin Portal</h1>
+          <img
+            src="/school-logo.jpg"
+            alt="Anshul Vidhya Mandir Bhabra"
+            className="mx-auto mb-3 h-16 w-16 rounded-xl object-contain"
+          />
+          <h1 className="text-xl font-bold text-slate-900">Anshul CheckIn</h1>
+          <p className="mt-0.5 text-xs font-semibold text-amber-600">
+            Anshul Vidhya Mandir Bhabra
+          </p>
           <p className="mt-1 text-sm text-slate-500">
-            Sign in with your assigned 6-digit security PIN
+            Daily Attendance Made Easy
           </p>
         </div>
 
@@ -75,15 +80,15 @@ export const PinLoginPage: React.FC = () => {
 
           <div>
             <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
-              6-Digit PIN
+              4-Digit PIN
             </label>
             <Input
               type="password"
               inputMode="numeric"
-              maxLength={6}
+              maxLength={4}
               value={pin}
-              onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
-              placeholder="••••••"
+              onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+              placeholder="••••"
               className="text-center text-lg tracking-[0.5em] font-mono"
               required
             />

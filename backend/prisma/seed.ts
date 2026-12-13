@@ -97,8 +97,8 @@ async function main() {
     });
   }
 
-  // 3. Default School Administrator User (PIN: 123456 — prompt reset in production)
-  const defaultAdminPinHash = await bcrypt.hash('123456', 10);
+  // 3. Default School Administrator User (PIN: 0000 — prompt reset in production)
+  const defaultAdminPinHash = await bcrypt.hash('0000', 10);
   await prisma.user.upsert({
     where: { username: 'admin' },
     update: {},
@@ -131,9 +131,9 @@ async function main() {
     {
       key: 'auth.idle_timeout_seconds',
       category: 'AUTH',
-      valueJson: { seconds: 60 },
+      valueJson: { enabled: false, seconds: 60 },
       isSecret: false,
-      description: 'Session auto-expiration timeout in seconds when user is inactive (default 60s = 1 min).',
+      description: 'Session auto-expiration timeout in seconds when user is inactive (disabled by default; enable in Admin Settings).',
     },
     {
       key: 'auth.max_failed_pin_attempts',
@@ -152,9 +152,18 @@ async function main() {
     {
       key: 'attendance.late_rule.teacher',
       category: 'LATE_RULE',
-      valueJson: { startTime: '08:15', graceMinutes: 10 },
+      valueJson: {
+        reportingTime: '10:15',
+        graceCutoffTime: '10:40',
+        closingTime: '16:00',
+        halfDayDepartureThreshold: '13:00',
+        latePenaltyThreshold: 4,
+        latePenaltyDeductionDays: 0.5,
+        weeklyHoliday: 'SUNDAY',
+        timezone: 'Asia/Kolkata',
+      },
       isSecret: false,
-      description: 'Teacher late-coming cutoff: arrivals after startTime + graceMinutes are marked Late.',
+      description: 'Configurable teacher attendance rules (IST Asia/Kolkata): reporting, grace cutoff, closing, half-day departure, and late penalty.',
     },
     {
       key: 'biometric.recognition_thresholds',
@@ -170,6 +179,139 @@ async function main() {
       where: { key: setting.key },
       update: {},
       create: setting,
+    });
+  }
+
+  // 6. Sample Academic Year (2026-2027), Classes (Nursery to Class 12), and Sections (A & B)
+  const academicYear = await prisma.academicYear.upsert({
+    where: { name: '2026-2027' },
+    update: { isCurrent: true },
+    create: {
+      name: '2026-2027',
+      startDate: new Date('2026-04-01'),
+      endDate: new Date('2027-03-31'),
+      isCurrent: true,
+    },
+  });
+
+  const classNames = [
+    'Nursery',
+    'LKG',
+    'UKG',
+    'Class 1',
+    'Class 2',
+    'Class 3',
+    'Class 4',
+    'Class 5',
+    'Class 6',
+    'Class 7',
+    'Class 8',
+    'Class 9',
+    'Class 10',
+    'Class 11',
+    'Class 12',
+  ];
+
+  for (let i = 0; i < classNames.length; i++) {
+    const cls = await prisma.classMaster.upsert({
+      where: {
+        academicYearId_name: {
+          academicYearId: academicYear.id,
+          name: classNames[i],
+        },
+      },
+      update: { numericOrder: i + 1 },
+      create: {
+        academicYearId: academicYear.id,
+        name: classNames[i],
+        numericOrder: i + 1,
+      },
+    });
+
+    for (const secName of ['A', 'B']) {
+      await prisma.sectionMaster.upsert({
+        where: {
+          classId_name: {
+            classId: cls.id,
+            name: secName,
+          },
+        },
+        update: {},
+        create: {
+          classId: cls.id,
+          name: secName,
+          capacity: 40,
+        },
+      });
+    }
+  }
+
+  // 7. School Teachers (TCH-000 to TCH-031)
+  const teacherEntries: Array<{ code: string; fullName: string; mobile: string; email: string }> = [
+    {
+      code: 'TCH-000',
+      fullName: 'Abhishek Vani',
+      mobile: '9826000000',
+      email: 'abhishek.vani@avm.local',
+    },
+  ];
+  const teacherNames = [
+    'Sahil Vani',
+    'Rajendra Singh Solanki',
+    'Dhanesh Kumar Dixit',
+    'Bhendu Nirajana',
+    'Divya Vani',
+    'Madhuri Vani',
+    'Amarjeet',
+    'Jamila Batliwla',
+    'Sapna Khatri',
+    'Brijkishor Agrawal',
+    'Ruchita Singh',
+    'Shabnam Khan',
+    'Aarti Tripathi',
+    'Shehnaz Khan',
+    'Rajni Manoj',
+    'Jay Paltasingh',
+    'Ankita Parmar',
+    'Manoj Prajapati',
+    'Ashish Kumar',
+    'Ankita Nagar',
+    'Nihal Verma',
+    'Tanisha Bhendu',
+    'Bharat Muniya',
+    'Kratika Sen',
+    'Pooja Chouhan',
+    'Sanno Kumari',
+    'Tara Arora',
+    'Firdosh Sheikh',
+    'Sachin Pandey',
+    'Jitendra Chouhan',
+    'Dipesh Jadaun',
+  ];
+
+  for (let i = 0; i < teacherNames.length; i++) {
+    const code = `TCH-${String(i + 1).padStart(3, '0')}`;
+    const fullName = teacherNames[i];
+    const slug = fullName.toLowerCase().replace(/[^a-z0-9]+/g, '.').replace(/^\.|\.$/g, '');
+    teacherEntries.push({
+      code,
+      fullName,
+      mobile: `9826000${String(i + 1).padStart(3, '0')}`,
+      email: `${slug}@avm.local`,
+    });
+  }
+
+  for (const t of teacherEntries) {
+    await prisma.teacher.upsert({
+      where: { teacherCode: t.code },
+      update: { fullName: t.fullName },
+      create: {
+        teacherCode: t.code,
+        fullName: t.fullName,
+        mobile: t.mobile,
+        email: t.email,
+        status: 'ACTIVE',
+      },
     });
   }
 

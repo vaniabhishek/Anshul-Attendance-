@@ -77,6 +77,20 @@ export class MarkStudentRecordDto {
   clientRecordUuid?: string;
 }
 
+export class MarkStudentBulkDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @IsUUID('4', { each: true })
+  studentIds!: string[];
+
+  @IsEnum(AttendanceStatus)
+  status!: AttendanceStatus;
+
+  @IsEnum(VerificationMethod)
+  @IsOptional()
+  verificationMethod?: VerificationMethod;
+}
+
 export class OverrideRecordDto {
   @IsEnum(AttendanceStatus)
   status!: AttendanceStatus;

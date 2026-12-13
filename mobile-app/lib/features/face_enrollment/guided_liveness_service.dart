@@ -1,12 +1,12 @@
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 
 enum LivenessPose {
-  closeEyes('CLOSE_EYES', 'Close both eyes gently'),
-  openEyes('OPEN_EYES', 'Open your eyes wide'),
+  neutral('NEUTRAL', 'Look straight at the camera'),
   smile('SMILE', 'Give a clear smile'),
-  neutral('NEUTRAL', 'Look straight with neutral expression'),
   lookLeft('LOOK_LEFT', 'Turn your head slightly left'),
-  lookRight('LOOK_RIGHT', 'Turn your head slightly right');
+  lookRight('LOOK_RIGHT', 'Turn your head slightly right'),
+  closeEyes('CLOSE_EYES', 'Blink / close both eyes gently'),
+  openEyes('OPEN_EYES', 'Open your eyes wide');
 
   final String code;
   final String instruction;
@@ -44,22 +44,22 @@ class GuidedLivenessService {
     bool matched = false;
     switch (currentPose) {
       case LivenessPose.closeEyes:
-        matched = leftEye < 0.25 && rightEye < 0.25;
+        matched = leftEye < 0.35 && rightEye < 0.35;
         break;
       case LivenessPose.openEyes:
-        matched = leftEye > 0.75 && rightEye > 0.75;
+        matched = leftEye > 0.65 && rightEye > 0.65;
         break;
       case LivenessPose.smile:
-        matched = smileProb > 0.70;
+        matched = smileProb > 0.55;
         break;
       case LivenessPose.neutral:
-        matched = smileProb < 0.30 && yaw.abs() < 10.0;
+        matched = smileProb < 0.40 && yaw.abs() < 12.0;
         break;
       case LivenessPose.lookLeft:
-        matched = yaw > 12.0 || yaw < -12.0; // mirrors front/back camera
+        matched = yaw > 10.0 || yaw < -10.0; // mirrors front/back camera
         break;
       case LivenessPose.lookRight:
-        matched = yaw.abs() > 12.0;
+        matched = yaw.abs() > 10.0;
         break;
     }
 

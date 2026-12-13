@@ -6,6 +6,7 @@ import {
   CreateTeacherDto,
   MarkTeacherAttendanceBatchDto,
   ProvisionTeacherPinDto,
+  TeacherClockDto,
   UpdateTeacherDto,
 } from './dto/teachers.dto';
 import { TeachersService } from './teachers.service';
@@ -63,6 +64,24 @@ export class TeachersController {
     @Body() dto: MarkTeacherAttendanceBatchDto,
   ) {
     return this.teachersService.markTeacherAttendance(actor, dto);
+  }
+
+  @Get('clock-status')
+  @RequirePermissions('attendance:teacher')
+  getClockStatus(@Query('teacherCode') teacherCode: string) {
+    return this.teachersService.getTeacherClockStatus(teacherCode);
+  }
+
+  @Post('clock-in')
+  @RequirePermissions('attendance:teacher')
+  clockIn(@CurrentUser() actor: AuthenticatedUser, @Body() dto: TeacherClockDto) {
+    return this.teachersService.clockInTeacher(actor, dto);
+  }
+
+  @Post('clock-out')
+  @RequirePermissions('attendance:teacher')
+  clockOut(@CurrentUser() actor: AuthenticatedUser, @Body() dto: TeacherClockDto) {
+    return this.teachersService.clockOutTeacher(actor, dto);
   }
 
   @Get('attendance/export')

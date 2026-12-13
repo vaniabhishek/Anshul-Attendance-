@@ -8,13 +8,13 @@ export const DashboardPage: React.FC = () => {
   const { user, idleTimeoutSeconds } = useAuth();
 
   const kpis = [
-    { label: 'Total Students', value: '0', icon: <GraduationCap className="h-5 w-5 text-blue-600" />, note: 'Phase 3' },
-    { label: 'Total Teachers', value: '0', icon: <Users className="h-5 w-5 text-indigo-600" />, note: 'Phase 3' },
-    { label: 'Classes & Sections', value: '0 / 0', icon: <BookOpen className="h-5 w-5 text-slate-600" />, note: 'Phase 2' },
-    { label: 'Today Present', value: '0', icon: <CheckCircle2 className="h-5 w-5 text-emerald-600" />, note: 'Phase 6-8' },
-    { label: 'Today Absent (Clickable)', value: '0', icon: <XCircle className="h-5 w-5 text-red-600" />, note: 'Phase 8' },
+    { label: 'Total Students', value: '0', icon: <GraduationCap className="h-5 w-5 text-blue-600" />, note: 'Directory' },
+    { label: 'Total Teachers', value: '0', icon: <Users className="h-5 w-5 text-indigo-600" />, note: 'Staff' },
+    { label: 'Classes & Sections', value: '0 / 0', icon: <BookOpen className="h-5 w-5 text-slate-600" />, note: 'Academics' },
+    { label: 'Today Present', value: '0', icon: <CheckCircle2 className="h-5 w-5 text-emerald-600" />, note: 'Live' },
+    { label: 'Today Absent (Clickable)', value: '0', icon: <XCircle className="h-5 w-5 text-red-600" />, note: 'Live' },
     { label: 'Today Late', value: '0', icon: <Clock className="h-5 w-5 text-amber-600" />, note: 'Rule Configurable' },
-    { label: 'Email / SMS Sent', value: '0 / 0', icon: <Bell className="h-5 w-5 text-purple-600" />, note: 'Phase 9' },
+    { label: 'Email / SMS Sent', value: '0 / 0', icon: <Bell className="h-5 w-5 text-purple-600" />, note: 'Alerts' },
   ];
 
   return (
@@ -23,7 +23,7 @@ export const DashboardPage: React.FC = () => {
         <div>
           <h2 className="text-2xl font-bold text-slate-900">Welcome, {user?.fullName}</h2>
           <p className="text-sm text-slate-500">
-            Phase 1 Foundation Active — PIN Auth, {idleTimeoutSeconds}s Inactivity Lock, and Dynamic RBAC enabled.
+            Anshul CheckIn — PIN Auth{idleTimeoutSeconds > 0 ? `, ${idleTimeoutSeconds}s Inactivity Lock,` : ''} and Dynamic RBAC active.
           </p>
         </div>
         <Link
