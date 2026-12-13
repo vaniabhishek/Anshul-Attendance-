@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import * as ExcelJS from 'exceljs';
 import PDFDocument = require('pdfkit');
+import { formatDateTimeDDMMYY24 } from '../../common/utils/date-format';
 
 export interface StudentExportRow {
   studentCode: string;
@@ -340,7 +341,7 @@ export class StudentsExportService {
       const sheet = workbook.addWorksheet('Students');
       sheet.addRow([`${schoolName} — Student Directory`]);
       sheet.getRow(1).font = { bold: true, size: 13 };
-      sheet.addRow([`Generated: ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`]);
+      sheet.addRow([`Generated: ${formatDateTimeDDMMYY24()}`]);
       sheet.addRow([]);
 
       const headerRow = sheet.addRow([
@@ -423,7 +424,7 @@ export class StudentsExportService {
       doc
         .fontSize(9)
         .fillColor('#64748B')
-        .text(`Generated: ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`);
+        .text(`Generated: ${formatDateTimeDDMMYY24()}`);
       doc.moveDown(0.8);
 
       const cols = [

@@ -1,5 +1,6 @@
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { expandPermissions } from '../../modules/rbac/rbac.catalog';
 import { AuthenticatedUser, PERMISSIONS_KEY } from '../decorators/auth.decorators';
 
 @Injectable()
@@ -23,7 +24,7 @@ export class PermissionsGuard implements CanActivate {
       throw new ForbiddenException('Missing authenticated user context');
     }
 
-    const userPermissions = new Set(user.permissions ?? []);
+    const userPermissions = expandPermissions(user.permissions ?? []);
     const hasAll = required.every((perm) => userPermissions.has(perm));
 
     if (!hasAll) {

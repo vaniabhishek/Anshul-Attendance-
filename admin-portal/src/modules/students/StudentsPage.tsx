@@ -89,6 +89,7 @@ export const StudentsPage: React.FC = () => {
         status: statusFilter || undefined,
         faceEnrollmentStatus: faceFilter || undefined,
         search: search || undefined,
+        pageSize: '2000',
       });
       setData(res);
     } catch (err) {
@@ -466,16 +467,6 @@ export const StudentsPage: React.FC = () => {
                 {s.classMaster?.name} - {s.section?.name}
                 <div className="text-[11px] text-slate-400">{s.academicYear?.name}</div>
               </span>
-            ),
-          },
-          {
-            key: 'guardian',
-            header: 'Guardian Contact',
-            render: (s) => (
-              <div>
-                <div className="text-slate-800">{s.guardianName}</div>
-                <div className="text-xs text-slate-500">{s.guardianMobile}</div>
-              </div>
             ),
           },
           {

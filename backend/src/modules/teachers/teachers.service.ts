@@ -6,12 +6,20 @@ import { AuthenticatedUser } from '../../common/decorators/auth.decorators';
 import { PrismaService } from '../../prisma/prisma.module';
 import { AuditService } from '../audit/audit.service';
 import {
+  CreateAcademicHolidayDto,
   CreateTeacherDto,
+  CreateTeacherLeaveDto,
   MarkTeacherAttendanceBatchDto,
   ProvisionTeacherPinDto,
+  ReviewTeacherLeaveDto,
   TeacherClockDto,
   UpdateTeacherDto,
 } from './dto/teachers.dto';
+import {
+  TeacherAttendanceExportRow,
+  TeacherMonthlyPayrollRow,
+  TeachersExportService,
+} from './teachers-export.service';
 
 export interface TeacherAttendanceRule {
   reportingTime: string;
@@ -25,7 +33,6 @@ export interface TeacherAttendanceRule {
   startTime?: string;
   graceMinutes?: number;
 }
-import { TeacherAttendanceExportRow, TeachersExportService } from './teachers-export.service';
 
 @Injectable()
 export class TeachersService {
@@ -701,7 +708,693 @@ export class TeachersService {
       rows,
       data.date,
       format,
-      school?.schoolName ?? 'School Attendance System',
+      school?.schoolName ?? 'Anshul Vidhya Mandir Bhabra',
     );
+  }
+
+  // ==========================================
+  // LEAVE PLANNER, HOLIDAYS, CALENDAR & PAYROLL
+  // ==========================================
+
+  private async getLeavePolicy(): Promise<{
+    monthlyPaidLeaves: number;
+    carryForward: boolean;
+    sandwichRule: boolean;
+  }> {
+    const setting = await this.prisma.systemSetting.findUnique({
+      where: { key: 'attendance.teacher_leave_policy' },
+    });
+    const val =
+      (setting?.valueJson as {
+        monthlyPaidLeaves?: number;
+        carryForward?: boolean;
+        sandwichRule?: boolean;
+      } | null) ?? {};
+    return {
+      monthlyPaidLeaves: Number(val.monthlyPaidLeaves ?? 1),
+      carryForward: Boolean(val.carryForward),
+      sandwichRule: Boolean(val.sandwichRule),
+    };
+  }
+
+  private async assertMonthNotLocked(monthKey: string) {
+    const locked = await this.prisma.finalizedMonth.findUnique({
+      where: { monthKey },
+    });
+    if (locked?.isLocked) {
+      throw new BadRequestException(
+        `Attendance for ${monthKey} is finalized and locked. Admin must reopen the month to make changes.`,
+      );
+    }
+  }
+
+  private enumerateDates(fromIso: string, toIso: string): string[] {
+    const start = new Date(`${fromIso.slice(0, 10)}T00:00:00Z`);
+    const end = new Date(`${toIso.slice(0, 10)}T00:00:00Z`);
+    if (end < start) {
+      throw new BadRequestException('toDate cannot be earlier than fromDate.');
+    }
+    const dates: string[] = [];
+    const cur = new Date(start);
+    while (cur <= end) {
+      dates.push(cur.toISOString().slice(0, 10));
+      cur.setUTCDate(cur.getUTCDate() + 1);
+      if (dates.length > 62) {
+        throw new BadRequestException('Leave range cannot exceed 62 days.');
+      }
+    }
+    return dates;
+  }
+
+  async listTeacherLeaves(filters: {
+    teacherCode?: string;
+    month?: string;
+    status?: string;
+  }) {
+    const where: Record<string, unknown> = {};
+    let teacherRecord: { id: string; teacherCode: string; fullName: string } | null = null;
+
+    if (filters.teacherCode?.trim()) {
+      teacherRecord = await this.prisma.teacher.findFirst({
+        where: { teacherCode: { equals: filters.teacherCode.trim(), mode: 'insensitive' } },
+        select: { id: true, teacherCode: true, fullName: true },
+      });
+      if (!teacherRecord) {
+        throw new NotFoundException(`No teacher found with ID "${filters.teacherCode.trim()}".`);
+      }
+      where.teacherId = teacherRecord.id;
+    }
+
+    if (filters.status && ['PENDING', 'APPROVED', 'REJECTED'].includes(filters.status)) {
+      where.status = filters.status;
+    }
+
+    if (filters.month && /^\d{4}-\d{2}$/.test(filters.month)) {
+      const mStart = new Date(`${filters.month}-01`);
+      const mEnd = new Date(mStart);
+      mEnd.setMonth(mEnd.getMonth() + 1);
+      where.fromDate = { gte: mStart, lt: mEnd };
+    }
+
+    const [items, policy] = await Promise.all([
+      this.prisma.teacherLeaveRequest.findMany({
+        where,
+        include: {
+          teacher: { select: { id: true, teacherCode: true, fullName: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+      }),
+      this.getLeavePolicy(),
+    ]);
+
+    let balance: {
+      month: string;
+      monthlyPaidLeaves: number;
+      usedPaidLeaves: number;
+      remainingPaidLeaves: number;
+    } | null = null;
+
+    if (teacherRecord) {
+      const monthKey =
+        filters.month && /^\d{4}-\d{2}$/.test(filters.month)
+          ? filters.month
+          : new Date().toISOString().slice(0, 7);
+      const mStart = new Date(`${monthKey}-01`);
+      const mEnd = new Date(mStart);
+      mEnd.setMonth(mEnd.getMonth() + 1);
+      const approved = await this.prisma.teacherLeaveRequest.findMany({
+        where: {
+          teacherId: teacherRecord.id,
+          status: 'APPROVED',
+          fromDate: { gte: mStart, lt: mEnd },
+        },
+      });
+      const usedPaidLeaves = approved.reduce((s, l) => s + (l.paidDays ?? 0), 0);
+      balance = {
+        month: monthKey,
+        monthlyPaidLeaves: policy.monthlyPaidLeaves,
+        usedPaidLeaves,
+        remainingPaidLeaves: Math.max(0, policy.monthlyPaidLeaves - usedPaidLeaves),
+      };
+    }
+
+    return { items, policy, balance };
+  }
+
+  async createTeacherLeave(actor: AuthenticatedUser, dto: CreateTeacherLeaveDto) {
+    const teacher = await this.prisma.teacher.findFirst({
+      where: { teacherCode: { equals: dto.teacherCode.trim(), mode: 'insensitive' } },
+    });
+    if (!teacher) {
+      throw new NotFoundException(`No teacher found with ID "${dto.teacherCode.trim()}".`);
+    }
+
+    const fromIso = dto.fromDate.slice(0, 10);
+    const toIso = dto.toDate.slice(0, 10);
+    await this.assertMonthNotLocked(fromIso.slice(0, 7));
+
+    const fromDate = new Date(fromIso);
+    const toDate = new Date(toIso);
+
+    const overlap = await this.prisma.teacherLeaveRequest.findFirst({
+      where: {
+        teacherId: teacher.id,
+        status: { in: ['PENDING', 'APPROVED'] },
+        fromDate: { lte: toDate },
+        toDate: { gte: fromDate },
+      },
+    });
+    if (overlap) {
+      throw new BadRequestException(
+        'Overlapping leave request already exists for the selected dates.',
+      );
+    }
+
+    const dates = this.enumerateDates(fromIso, toIso);
+    const holidays = await this.prisma.academicHoliday.findMany({
+      where: { holidayDate: { gte: fromDate, lte: toDate } },
+    });
+    const holidaySet = new Set(
+      holidays.filter((h) => !h.isWorking).map((h) => h.holidayDate.toISOString().slice(0, 10)),
+    );
+    const specialWorkingSet = new Set(
+      holidays.filter((h) => h.isWorking).map((h) => h.holidayDate.toISOString().slice(0, 10)),
+    );
+
+    let totalDays = 0;
+    if (dto.isHalfDay) {
+      if (dates.length > 1) {
+        throw new BadRequestException('Half-day leave must be for a single date.');
+      }
+      totalDays = 0.5;
+    } else {
+      const policy = await this.getLeavePolicy();
+      for (const d of dates) {
+        if (policy.sandwichRule) {
+          totalDays += 1;
+          continue;
+        }
+        const dow = new Date(`${d}T00:00:00Z`).getUTCDay();
+        const isSunday = dow === 0 && !specialWorkingSet.has(d);
+        if (!isSunday && !holidaySet.has(d)) {
+          totalDays += 1;
+        }
+      }
+      if (totalDays === 0) totalDays = dates.length;
+    }
+
+    const created = await this.prisma.teacherLeaveRequest.create({
+      data: {
+        teacherId: teacher.id,
+        leaveType: dto.leaveType.trim().toUpperCase(),
+        fromDate,
+        toDate,
+        isHalfDay: Boolean(dto.isHalfDay),
+        totalDays,
+        reason: dto.reason.trim(),
+        status: 'PENDING',
+        isPaid: false,
+        paidDays: 0,
+      },
+      include: {
+        teacher: { select: { id: true, teacherCode: true, fullName: true } },
+      },
+    });
+
+    await this.auditService.log({
+      userId: actor.userId,
+      module: 'teachers',
+      action: 'TEACHER_LEAVE_APPLIED',
+      entityType: 'TEACHER_LEAVE',
+      entityId: created.id,
+      details: {
+        teacherCode: teacher.teacherCode,
+        fromDate: fromIso,
+        toDate: toIso,
+        totalDays,
+      },
+    });
+
+    return created;
+  }
+
+  async reviewTeacherLeave(
+    actor: AuthenticatedUser,
+    leaveId: string,
+    dto: ReviewTeacherLeaveDto,
+  ) {
+    const leave = await this.prisma.teacherLeaveRequest.findUnique({
+      where: { id: leaveId },
+      include: { teacher: true },
+    });
+    if (!leave) throw new NotFoundException('Leave request not found.');
+
+    const fromIso = leave.fromDate.toISOString().slice(0, 10);
+    const toIso = leave.toDate.toISOString().slice(0, 10);
+    const monthKey = fromIso.slice(0, 7);
+    await this.assertMonthNotLocked(monthKey);
+
+    let isPaid = false;
+    let paidDays = 0;
+
+    if (dto.decision === 'APPROVED' && leave.leaveType !== 'UNPAID') {
+      const policy = await this.getLeavePolicy();
+      const mStart = new Date(`${monthKey}-01`);
+      const mEnd = new Date(mStart);
+      mEnd.setMonth(mEnd.getMonth() + 1);
+      const priorApproved = await this.prisma.teacherLeaveRequest.findMany({
+        where: {
+          teacherId: leave.teacherId,
+          status: 'APPROVED',
+          id: { not: leave.id },
+          fromDate: { gte: mStart, lt: mEnd },
+        },
+      });
+      const usedPaid = priorApproved.reduce((s, l) => s + (l.paidDays ?? 0), 0);
+      const remaining = Math.max(0, policy.monthlyPaidLeaves - usedPaid);
+      paidDays = Math.min(leave.totalDays, remaining);
+      isPaid = paidDays > 0;
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const saved = await tx.teacherLeaveRequest.update({
+        where: { id: leave.id },
+        data: {
+          status: dto.decision,
+          isPaid,
+          paidDays,
+          adminRemarks: dto.adminRemarks?.trim() ?? null,
+          reviewedById: actor.userId,
+          reviewedAt: new Date(),
+        },
+        include: {
+          teacher: { select: { id: true, teacherCode: true, fullName: true } },
+        },
+      });
+
+      if (dto.decision === 'APPROVED') {
+        const dates = this.enumerateDates(fromIso, toIso);
+        for (const d of dates) {
+          const targetDate = new Date(d);
+          const status = leave.isHalfDay ? AttendanceStatus.HALF_DAY : AttendanceStatus.LEAVE;
+          const remark = `${leave.leaveType} (${isPaid ? 'Paid Leave' : 'Unpaid Leave'}) - Approved`;
+          await tx.teacherAttendanceRecord.upsert({
+            where: {
+              teacherId_attendanceDate: {
+                teacherId: leave.teacherId,
+                attendanceDate: targetDate,
+              },
+            },
+            create: {
+              clientRecordUuid: uuidv4(),
+              teacherId: leave.teacherId,
+              attendanceDate: targetDate,
+              status,
+              verificationMethod: 'ADMIN_WEB',
+              remarks: remark,
+              markedById: actor.userId,
+            },
+            update: {
+              status,
+              verificationMethod: 'ADMIN_WEB',
+              remarks: remark,
+              markedById: actor.userId,
+            },
+          });
+        }
+      }
+
+      return saved;
+    });
+
+    await this.auditService.log({
+      userId: actor.userId,
+      module: 'teachers',
+      action: `TEACHER_LEAVE_${dto.decision}`,
+      entityType: 'TEACHER_LEAVE',
+      entityId: leave.id,
+      details: {
+        teacherCode: leave.teacher.teacherCode,
+        isPaid,
+        paidDays,
+        adminRemarks: dto.adminRemarks,
+      },
+    });
+
+    return updated;
+  }
+
+  async listHolidays(month?: string) {
+    const where: Record<string, unknown> = {};
+    if (month && /^\d{4}-\d{2}$/.test(month)) {
+      const mStart = new Date(`${month}-01`);
+      const mEnd = new Date(mStart);
+      mEnd.setMonth(mEnd.getMonth() + 1);
+      where.holidayDate = { gte: mStart, lt: mEnd };
+    }
+    return this.prisma.academicHoliday.findMany({
+      where,
+      orderBy: { holidayDate: 'asc' },
+    });
+  }
+
+  async upsertHoliday(actor: AuthenticatedUser, dto: CreateAcademicHolidayDto) {
+    const dateIso = dto.holidayDate.slice(0, 10);
+    const holiday = await this.prisma.academicHoliday.upsert({
+      where: { holidayDate: new Date(dateIso) },
+      update: {
+        name: dto.name.trim(),
+        holidayType: dto.holidayType ?? 'FESTIVAL',
+        isWorking: Boolean(dto.isWorking),
+      },
+      create: {
+        holidayDate: new Date(dateIso),
+        name: dto.name.trim(),
+        holidayType: dto.holidayType ?? 'FESTIVAL',
+        isWorking: Boolean(dto.isWorking),
+      },
+    });
+
+    await this.auditService.log({
+      userId: actor.userId,
+      module: 'teachers',
+      action: 'HOLIDAY_UPSERTED',
+      entityType: 'ACADEMIC_HOLIDAY',
+      entityId: holiday.id,
+      details: { date: dateIso, name: holiday.name, isWorking: holiday.isWorking },
+    });
+
+    return holiday;
+  }
+
+  async deleteHoliday(id: string) {
+    await this.prisma.academicHoliday.delete({ where: { id } });
+    return { ok: true };
+  }
+
+  private async computeTeacherMonthSummary(
+    teacher: { id: string; teacherCode: string; fullName: string },
+    monthKey: string,
+    rule: TeacherAttendanceRule,
+    leavePolicy: { monthlyPaidLeaves: number },
+    holidays: Array<{ holidayDate: Date; name: string; isWorking: boolean }>,
+  ) {
+    const [yearStr, monthStr] = monthKey.split('-');
+    const year = Number(yearStr);
+    const month = Number(monthStr);
+    const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    const mStart = new Date(`${monthKey}-01`);
+    const mEnd = new Date(mStart);
+    mEnd.setMonth(mEnd.getMonth() + 1);
+
+    const { dateIso: todayIst } = this.getZonedDateAndMinutes(new Date(), rule.timezone);
+
+    const [records, approvedLeaves] = await Promise.all([
+      this.prisma.teacherAttendanceRecord.findMany({
+        where: { teacherId: teacher.id, attendanceDate: { gte: mStart, lt: mEnd } },
+      }),
+      this.prisma.teacherLeaveRequest.findMany({
+        where: {
+          teacherId: teacher.id,
+          status: 'APPROVED',
+          fromDate: { lt: mEnd },
+          toDate: { gte: mStart },
+        },
+      }),
+    ]);
+
+    const recordMap = new Map(
+      records.map((r) => [r.attendanceDate.toISOString().slice(0, 10), r]),
+    );
+    const holidayMap = new Map(
+      holidays.map((h) => [h.holidayDate.toISOString().slice(0, 10), h]),
+    );
+
+    const paidDates = new Set<string>();
+    const unpaidDates = new Set<string>();
+    let paidLeaveDays = 0;
+    let unpaidLeaveDays = 0;
+    for (const lv of approvedLeaves) {
+      if (lv.fromDate.toISOString().slice(0, 7) === monthKey) {
+        paidLeaveDays += lv.paidDays ?? 0;
+        unpaidLeaveDays += Math.max(0, lv.totalDays - (lv.paidDays ?? 0));
+      }
+      const dList = this.enumerateDates(
+        lv.fromDate.toISOString().slice(0, 10),
+        lv.toDate.toISOString().slice(0, 10),
+      );
+      for (const d of dList) {
+        if (d.startsWith(monthKey)) {
+          if (lv.isPaid) paidDates.add(d);
+          else unpaidDates.add(d);
+        }
+      }
+    }
+
+    let workingDays = 0;
+    let presentDays = 0;
+    let lateDays = 0;
+    let halfDays = 0;
+    let absentDays = 0;
+    let holidayCount = 0;
+
+    const days: Array<{
+      date: string;
+      dayNumber: number;
+      dayOfWeek: number;
+      status: string;
+      checkInTime: Date | null;
+      checkOutTime: Date | null;
+      lateMinutes: number;
+      remarks: string | null;
+    }> = [];
+
+    for (let day = 1; day <= daysInMonth; day++) {
+      const dateStr = `${monthKey}-${String(day).padStart(2, '0')}`;
+      const dow = new Date(`${dateStr}T00:00:00Z`).getUTCDay();
+      const hol = holidayMap.get(dateStr);
+      const isSpecialWorking = Boolean(hol?.isWorking);
+      const isNonWorkingHoliday = Boolean(hol && !hol.isWorking);
+      const isSundayOff = dow === 0 && !isSpecialWorking;
+
+      if (isNonWorkingHoliday || isSundayOff) {
+        holidayCount++;
+        days.push({
+          date: dateStr,
+          dayNumber: day,
+          dayOfWeek: dow,
+          status: isNonWorkingHoliday ? 'HOLIDAY' : 'WEEKLY_OFF',
+          checkInTime: null,
+          checkOutTime: null,
+          lateMinutes: 0,
+          remarks: hol?.name ?? (isSundayOff ? 'Sunday' : null),
+        });
+        continue;
+      }
+
+      workingDays++;
+      const rec = recordMap.get(dateStr);
+      let status = 'FUTURE';
+      if (rec) {
+        if (rec.status === 'LEAVE') {
+          status = paidDates.has(dateStr) ? 'PAID_LEAVE' : 'UNPAID_LEAVE';
+        } else {
+          status = rec.status;
+        }
+        if (rec.status === 'PRESENT') presentDays++;
+        else if (rec.status === 'LATE') {
+          presentDays++;
+          lateDays++;
+        } else if (rec.status === 'HALF_DAY') {
+          halfDays++;
+        } else if (rec.status === 'ABSENT') {
+          absentDays++;
+        }
+      } else if (paidDates.has(dateStr)) {
+        status = 'PAID_LEAVE';
+      } else if (unpaidDates.has(dateStr)) {
+        status = 'UNPAID_LEAVE';
+      } else if (dateStr < todayIst) {
+        status = 'ABSENT';
+        absentDays++;
+      }
+
+      days.push({
+        date: dateStr,
+        dayNumber: day,
+        dayOfWeek: dow,
+        status,
+        checkInTime: rec?.checkInTime ?? null,
+        checkOutTime: rec?.checkOutTime ?? null,
+        lateMinutes: rec?.lateMinutes ?? 0,
+        remarks: rec?.remarks ?? null,
+      });
+    }
+
+    const penaltyUnits = Math.floor(lateDays / Math.max(1, rule.latePenaltyThreshold));
+    const latePenaltyDeductionDays = Number(
+      (penaltyUnits * rule.latePenaltyDeductionDays).toFixed(2),
+    );
+    const effectiveAttendanceDays = Number(
+      Math.max(0, presentDays + halfDays * 0.5 - latePenaltyDeductionDays).toFixed(2),
+    );
+    const salaryPayableDays = Number(
+      Math.max(0, effectiveAttendanceDays + paidLeaveDays).toFixed(2),
+    );
+    const unpaidOrAbsentDays = Number((absentDays + unpaidLeaveDays).toFixed(2));
+
+    return {
+      teacher,
+      summary: {
+        calendarDays: daysInMonth,
+        workingDays,
+        presentDays,
+        lateDays,
+        halfDays,
+        paidLeaveDays,
+        unpaidLeaveDays,
+        absentDays,
+        unpaidOrAbsentDays,
+        holidays: holidayCount,
+        latePenaltyDeductionDays,
+        effectiveAttendanceDays,
+        salaryPayableDays,
+        monthlyPaidLeavesAllowance: leavePolicy.monthlyPaidLeaves,
+      },
+      days,
+    };
+  }
+
+  async getTeacherMonthlyCalendar(teacherCode: string, monthKey: string) {
+    if (!teacherCode?.trim()) {
+      throw new BadRequestException('teacherCode is required.');
+    }
+    const teacher = await this.prisma.teacher.findFirst({
+      where: { teacherCode: { equals: teacherCode.trim(), mode: 'insensitive' } },
+      select: { id: true, teacherCode: true, fullName: true },
+    });
+    if (!teacher) {
+      throw new NotFoundException(`No teacher found with ID "${teacherCode.trim()}".`);
+    }
+
+    const [rule, leavePolicy, holidays, lockRow] = await Promise.all([
+      this.getTeacherLateRule(),
+      this.getLeavePolicy(),
+      this.listHolidays(monthKey),
+      this.prisma.finalizedMonth.findUnique({ where: { monthKey } }),
+    ]);
+
+    const result = await this.computeTeacherMonthSummary(
+      teacher,
+      monthKey,
+      rule,
+      leavePolicy,
+      holidays,
+    );
+
+    return {
+      month: monthKey,
+      isLocked: Boolean(lockRow?.isLocked),
+      ...result,
+    };
+  }
+
+  async getTeacherMonthlyReport(monthKey: string) {
+    const [teachers, rule, leavePolicy, holidays, lockRow] = await Promise.all([
+      this.prisma.teacher.findMany({
+        where: { status: 'ACTIVE' },
+        orderBy: { teacherCode: 'asc' },
+        select: { id: true, teacherCode: true, fullName: true },
+      }),
+      this.getTeacherLateRule(),
+      this.getLeavePolicy(),
+      this.listHolidays(monthKey),
+      this.prisma.finalizedMonth.findUnique({ where: { monthKey } }),
+    ]);
+
+    const rows: TeacherMonthlyPayrollRow[] = [];
+    for (const t of teachers) {
+      const calc = await this.computeTeacherMonthSummary(
+        t,
+        monthKey,
+        rule,
+        leavePolicy,
+        holidays,
+      );
+      rows.push({
+        teacherCode: t.teacherCode,
+        fullName: t.fullName,
+        workingDays: calc.summary.workingDays,
+        presentDays: calc.summary.presentDays,
+        lateDays: calc.summary.lateDays,
+        halfDays: calc.summary.halfDays,
+        paidLeaveDays: calc.summary.paidLeaveDays,
+        unpaidOrAbsentDays: calc.summary.unpaidOrAbsentDays,
+        latePenaltyDeductionDays: calc.summary.latePenaltyDeductionDays,
+        effectiveAttendanceDays: calc.summary.effectiveAttendanceDays,
+        salaryPayableDays: calc.summary.salaryPayableDays,
+      });
+    }
+
+    return {
+      month: monthKey,
+      isLocked: Boolean(lockRow?.isLocked),
+      lockedAt: lockRow?.lockedAt ?? null,
+      leavePolicy,
+      rule,
+      rows,
+    };
+  }
+
+  async exportTeacherMonthlyPayroll(monthKey: string) {
+    const [school, report] = await Promise.all([
+      this.prisma.schoolProfile.findFirst(),
+      this.getTeacherMonthlyReport(monthKey),
+    ]);
+    return this.exportService.exportTeacherMonthlyPayroll(
+      report.rows,
+      monthKey,
+      report.isLocked,
+      school?.schoolName ?? 'Anshul Vidhya Mandir Bhabra',
+    );
+  }
+
+  async lockMonth(actor: AuthenticatedUser, monthKey: string) {
+    if (!/^\d{4}-\d{2}$/.test(monthKey)) {
+      throw new BadRequestException('Month must be in YYYY-MM format.');
+    }
+    const saved = await this.prisma.finalizedMonth.upsert({
+      where: { monthKey },
+      update: { isLocked: true, lockedById: actor.userId, lockedAt: new Date(), reopenReason: null },
+      create: { monthKey, isLocked: true, lockedById: actor.userId },
+    });
+    await this.auditService.log({
+      userId: actor.userId,
+      module: 'teachers',
+      action: 'MONTH_LOCKED',
+      entityType: 'FINALIZED_MONTH',
+      entityId: monthKey,
+    });
+    return saved;
+  }
+
+  async reopenMonth(actor: AuthenticatedUser, monthKey: string, reason: string) {
+    if (!/^\d{4}-\d{2}$/.test(monthKey)) {
+      throw new BadRequestException('Month must be in YYYY-MM format.');
+    }
+    const saved = await this.prisma.finalizedMonth.upsert({
+      where: { monthKey },
+      update: { isLocked: false, reopenReason: reason.trim() },
+      create: { monthKey, isLocked: false, reopenReason: reason.trim() },
+    });
+    await this.auditService.log({
+      userId: actor.userId,
+      module: 'teachers',
+      action: 'MONTH_REOPENED',
+      entityType: 'FINALIZED_MONTH',
+      entityId: monthKey,
+      details: { reason: reason.trim() },
+    });
+    return saved;
   }
 }

@@ -1,6 +1,15 @@
-import { Body, Controller, Get, Param, Post, Put } from '@nestjs/common';
-import { AuthenticatedUser, CurrentUser, RequirePermissions } from '../../common/decorators/auth.decorators';
-import { CreateRoleDto, UpdateRolePermissionsDto } from './dto/rbac.dto';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Put } from '@nestjs/common';
+import {
+  AuthenticatedUser,
+  CurrentUser,
+  RequirePermissions,
+} from '../../common/decorators/auth.decorators';
+import {
+  CreateRoleDto,
+  CreateUserDto,
+  UpdateRolePermissionsDto,
+  UpdateUserDto,
+} from './dto/rbac.dto';
 import { RbacService } from './rbac.service';
 
 @Controller('rbac')
@@ -25,6 +34,12 @@ export class RbacController {
     return this.rbacService.createRole(actor, dto);
   }
 
+  @Delete('roles/:id')
+  @RequirePermissions('rbac:roles:write')
+  deleteRole(@CurrentUser() actor: AuthenticatedUser, @Param('id') id: string) {
+    return this.rbacService.deleteRole(actor, id);
+  }
+
   @Put('roles/:id/permissions')
   @RequirePermissions('rbac:roles:write')
   updateRolePermissions(
@@ -33,5 +48,33 @@ export class RbacController {
     @Body() dto: UpdateRolePermissionsDto,
   ) {
     return this.rbacService.updateRolePermissions(actor, id, dto);
+  }
+
+  @Get('users')
+  @RequirePermissions('rbac:roles:read')
+  listUsers() {
+    return this.rbacService.listUsers();
+  }
+
+  @Post('users')
+  @RequirePermissions('rbac:roles:write')
+  createUser(@CurrentUser() actor: AuthenticatedUser, @Body() dto: CreateUserDto) {
+    return this.rbacService.createUser(actor, dto);
+  }
+
+  @Patch('users/:id')
+  @RequirePermissions('rbac:roles:write')
+  updateUser(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: UpdateUserDto,
+  ) {
+    return this.rbacService.updateUser(actor, id, dto);
+  }
+
+  @Delete('users/:id')
+  @RequirePermissions('rbac:roles:write')
+  deleteUser(@CurrentUser() actor: AuthenticatedUser, @Param('id') id: string) {
+    return this.rbacService.deleteUser(actor, id);
   }
 }

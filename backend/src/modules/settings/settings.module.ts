@@ -68,6 +68,13 @@ export class SettingsService {
       }
     }
 
+    if (dto.key === 'attendance.teacher_leave_policy') {
+      const monthlyPaidLeaves = Number(dto.valueJson.monthlyPaidLeaves);
+      if (Number.isNaN(monthlyPaidLeaves) || monthlyPaidLeaves < 0 || monthlyPaidLeaves > 31) {
+        throw new BadRequestException('monthlyPaidLeaves must be between 0 and 31.');
+      }
+    }
+
     const updated = await this.prisma.systemSetting.update({
       where: { key: dto.key },
       data: { valueJson: dto.valueJson as Prisma.InputJsonValue },

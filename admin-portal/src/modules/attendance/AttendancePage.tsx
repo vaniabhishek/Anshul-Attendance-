@@ -1,10 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, ClipboardCheck, Plus, Search } from 'lucide-react';
+import { CheckCircle2, ClipboardCheck, Plus, Search, X } from 'lucide-react';
+import { useAuth } from '@/app/AuthContext';
 import { DataTable } from '@/components/data-table/DataTable';
 import { Badge, Button, Card, Input } from '@/components/ui/primitives';
 import { apiRequest } from '@/services/api';
 import { mastersApi } from '@/services/mastersApi';
+import { teachersApi } from '@/services/peopleApi';
 import { AcademicYear, ClassMaster, SectionMaster } from '@/types/masters';
+import { TeacherItem } from '@/types/people';
 import { formatDateDDMMYY } from '@/utils/dateTimeFormat';
 
 interface SessionRow {
@@ -39,7 +42,45 @@ interface RosterItem {
   } | null;
 }
 
-export const AttendancePage: React.FC = () => {
+interface LeaveRequestRow {
+  id: string;
+  leaveType: string;
+  fromDate: string;
+  toDate: string;
+  isHalfDay: boolean;
+  totalDays: number;
+  reason: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  isPaid: boolean;
+  paidDays: number;
+  adminRemarks: string | null;
+  teacher: { id: string; teacherCode: string; fullName: string };
+}
+
+export const AttendancePage: React.FC<{
+  mode?: 'attendance' | 'leaves' | 'all';
+}> = ({ mode = 'all' }) => {
+  const { user, hasPermission } = useAuth();
+  const canApplyLeave =
+    hasPermission('teachers.leave_planner:edit') || hasPermission('attendance:teacher');
+  const canApproveLeave =
+    hasPermission('masters.teachers:edit') || hasPermission('teachers:write');
+
+  const [activeTab, setActiveTab] = useState<'students' | 'leaves'>(
+    mode === 'leaves' ? 'leaves' : 'students',
+  );
+  const [leaveStatusFilter, setLeaveStatusFilter] = useState('');
+  const [leaveTypeFilter, setLeaveTypeFilter] = useState('');
+  const [leaves, setLeaves] = useState<LeaveRequestRow[]>([]);
+  const [teacherOptions, setTeacherOptions] = useState<TeacherItem[]>([]);
+  const [applyTeacherCode, setApplyTeacherCode] = useState('');
+  const [applyLeaveType, setApplyLeaveType] = useState('CASUAL');
+  const [applyFromDate, setApplyFromDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [applyToDate, setApplyToDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [applyHalfDay, setApplyHalfDay] = useState(false);
+  const [applyReason, setApplyReason] = useState('');
+  const [submittingLeave, setSubmittingLeave] = useState(false);
+  const [leaveDrawerOpen, setLeaveDrawerOpen] = useState(false);
   const [sessions, setSessions] = useState<SessionRow[]>([]);
   const [selectedDetail, setSelectedDetail] = useState<{
     session: SessionRow;
@@ -62,8 +103,14 @@ export const AttendancePage: React.FC = () => {
     setSessions(res.items);
   }, []);
 
+  const loadLeaves = useCallback(async () => {
+    const res = await apiRequest<{ items: LeaveRequestRow[] }>('/teachers/leaves');
+    setLeaves(res.items);
+  }, []);
+
   useEffect(() => {
     loadSessions().catch(() => {});
+    loadLeaves().catch(() => {});
     mastersApi.listAcademicYears().then((y) => {
       setYears(y);
       const curr = y.find((item) => item.isCurrent) ?? y[0];
@@ -154,15 +201,114 @@ export const AttendancePage: React.FC = () => {
     await loadSessions();
   };
 
+  const handleReviewLeave = async (id: string, decision: 'APPROVED' | 'REJECTED') => {
+    const adminRemarks = window.prompt(
+      decision === 'APPROVED' ? 'Optional approval note:' : 'Reason for rejection:',
+      '',
+    );
+    if (adminRemarks === null) return;
+    await apiRequest(`/teachers/leaves/${id}/review`, {
+      method: 'PATCH',
+      body: JSON.stringify({ decision, adminRemarks }),
+    });
+    setFeedback(`Leave request ${decision.toLowerCase()} successfully.`);
+    await loadLeaves();
+  };
+
+  useEffect(() => {
+    if (mode === 'leaves' || mode === 'all') {
+      teachersApi
+        .list({})
+        .then((res) => {
+          setTeacherOptions(res.items);
+          const matched = res.items.find(
+            (t) =>
+              t.user?.username === user?.username ||
+              t.fullName.toLowerCase() === (user?.fullName ?? '').toLowerCase(),
+          );
+          if (matched) setApplyTeacherCode(matched.teacherCode);
+          else if (res.items.length > 0 && !applyTeacherCode) {
+            setApplyTeacherCode(res.items[0].teacherCode);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [mode, user]);
+
+  const handleApplyLeave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!applyTeacherCode || applyReason.trim().length < 3) return;
+    setSubmittingLeave(true);
+    try {
+      await apiRequest('/teachers/leaves', {
+        method: 'POST',
+        body: JSON.stringify({
+          teacherCode: applyTeacherCode,
+          leaveType: applyLeaveType,
+          fromDate: applyFromDate,
+          toDate: applyHalfDay ? applyFromDate : applyToDate,
+          isHalfDay: applyHalfDay,
+          reason: applyReason.trim(),
+        }),
+      });
+      setApplyReason('');
+      setApplyHalfDay(false);
+      setLeaveDrawerOpen(false);
+      setFeedback('Leave request submitted for Admin approval.');
+      await loadLeaves();
+    } catch (err: unknown) {
+      setFeedback(err instanceof Error ? err.message : 'Unable to submit leave request.');
+    } finally {
+      setSubmittingLeave(false);
+    }
+  };
+
+  const showAttendance = mode === 'all' ? activeTab === 'students' : mode === 'attendance';
+  const showLeaves = mode === 'all' ? activeTab === 'leaves' : mode === 'leaves';
+
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-xl font-bold text-slate-900">
-          Attendance Review & Manual Entry
-        </h1>
-        <p className="text-sm text-slate-500">
-          Review face-matched sessions, override statuses with audit logs, or mark manually.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900">
+            {mode === 'leaves'
+              ? 'Teacher Leave Approvals'
+              : mode === 'attendance'
+                ? 'Attendance Review'
+                : 'Attendance Review & Leave Approvals'}
+          </h1>
+          <p className="text-sm text-slate-500">
+            {mode === 'leaves'
+              ? 'Approve or reject teacher leave planner requests (approved leaves count toward monthly paid leave).'
+              : mode === 'attendance'
+                ? 'Review, edit, and finalize student attendance sessions.'
+                : 'Review student attendance sessions or approve/reject teacher leave planner requests.'}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {showLeaves && canApplyLeave && (
+            <Button onClick={() => setLeaveDrawerOpen(true)}>
+              <Plus className="h-4 w-4" />
+              Apply for Leave
+            </Button>
+          )}
+          {mode === 'all' && (
+            <>
+              <Button
+                variant={activeTab === 'students' ? 'primary' : 'outline'}
+                onClick={() => setActiveTab('students')}
+              >
+                Student Attendance
+              </Button>
+              <Button
+                variant={activeTab === 'leaves' ? 'primary' : 'outline'}
+                onClick={() => setActiveTab('leaves')}
+              >
+                Teacher Leave Approvals ({leaves.filter((l) => l.status === 'PENDING').length})
+              </Button>
+            </>
+          )}
+        </div>
       </div>
 
       {feedback && (
@@ -170,6 +316,262 @@ export const AttendancePage: React.FC = () => {
           {feedback}
         </div>
       )}
+
+      {showLeaves && (
+        <div className="space-y-5">
+          {leaveDrawerOpen && canApplyLeave && (
+            <div className="fixed inset-0 z-50 flex">
+              <div
+                className="fixed inset-0 bg-slate-900/40"
+                onClick={() => setLeaveDrawerOpen(false)}
+              />
+              <div className="relative z-10 flex h-full w-full max-w-md flex-col bg-white shadow-2xl">
+                <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+                  <div>
+                    <h2 className="text-base font-semibold text-slate-900">Apply for Leave</h2>
+                    <p className="text-xs text-slate-500">
+                      Only Admin-approved leaves count toward monthly Paid Leave.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setLeaveDrawerOpen(false)}
+                    className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+                    aria-label="Close drawer"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                </div>
+
+                <form
+                  onSubmit={handleApplyLeave}
+                  className="flex-1 space-y-4 overflow-y-auto p-5"
+                >
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-600">
+                      Teacher *
+                    </label>
+                    <select
+                      value={applyTeacherCode}
+                      onChange={(e) => setApplyTeacherCode(e.target.value)}
+                      className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                      required
+                    >
+                      {teacherOptions.map((t) => (
+                        <option key={t.id} value={t.teacherCode}>
+                          {t.fullName} ({t.teacherCode})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-600">
+                      Leave Type *
+                    </label>
+                    <select
+                      value={applyLeaveType}
+                      onChange={(e) => setApplyLeaveType(e.target.value)}
+                      className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                    >
+                      <option value="CASUAL">Casual Leave</option>
+                      <option value="SICK">Sick Leave</option>
+                      <option value="EMERGENCY">Emergency Leave</option>
+                      <option value="UNPAID">Unpaid Leave</option>
+                      <option value="OFFICIAL_DUTY">Official Duty</option>
+                    </select>
+                  </div>
+                  <label className="inline-flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={applyHalfDay}
+                      onChange={(e) => setApplyHalfDay(e.target.checked)}
+                    />
+                    Half-Day Leave (0.5 day)
+                  </label>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-600">
+                        From Date *
+                      </label>
+                      <input
+                        type="date"
+                        value={applyFromDate}
+                        onChange={(e) => {
+                          setApplyFromDate(e.target.value);
+                          if (applyToDate < e.target.value) setApplyToDate(e.target.value);
+                        }}
+                        className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-600">
+                        To Date *
+                      </label>
+                      <input
+                        type="date"
+                        value={applyHalfDay ? applyFromDate : applyToDate}
+                        disabled={applyHalfDay}
+                        onChange={(e) => setApplyToDate(e.target.value)}
+                        className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm disabled:bg-slate-100"
+                        required
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-600">
+                      Reason *
+                    </label>
+                    <textarea
+                      placeholder="Enter reason for leave"
+                      value={applyReason}
+                      onChange={(e) => setApplyReason(e.target.value)}
+                      minLength={3}
+                      rows={3}
+                      required
+                      className="w-full rounded-lg border border-slate-300 bg-white p-3 text-sm focus:border-blue-500 focus:outline-none"
+                    />
+                  </div>
+                  <div className="flex gap-2 pt-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="flex-1"
+                      onClick={() => setLeaveDrawerOpen(false)}
+                    >
+                      Cancel
+                    </Button>
+                    <Button type="submit" className="flex-1" disabled={submittingLeave}>
+                      <Plus className="h-4 w-4" />
+                      {submittingLeave ? 'Submitting...' : 'Submit Leave'}
+                    </Button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          )}
+
+        <DataTable
+          rows={leaves.filter((l) => {
+            if (leaveStatusFilter && l.status !== leaveStatusFilter) return false;
+            if (leaveTypeFilter && l.leaveType !== leaveTypeFilter) return false;
+            return true;
+          })}
+          keyExtractor={(l) => l.id}
+          totalLabel="Total Leave Requests"
+          searchPlaceholder="Search teacher, reason, type..."
+          toolbarLeft={
+            <>
+              <select
+                value={leaveStatusFilter}
+                onChange={(e) => setLeaveStatusFilter(e.target.value)}
+                className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-700"
+              >
+                <option value="">All Statuses</option>
+                <option value="PENDING">PENDING</option>
+                <option value="APPROVED">APPROVED</option>
+                <option value="REJECTED">REJECTED</option>
+              </select>
+              <select
+                value={leaveTypeFilter}
+                onChange={(e) => setLeaveTypeFilter(e.target.value)}
+                className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-700"
+              >
+                <option value="">All Leave Types</option>
+                <option value="CASUAL">CASUAL</option>
+                <option value="SICK">SICK</option>
+                <option value="EMERGENCY">EMERGENCY</option>
+                <option value="UNPAID">UNPAID</option>
+                <option value="OFFICIAL_DUTY">OFFICIAL_DUTY</option>
+              </select>
+            </>
+          }
+          columns={[
+            {
+              key: 'teacher',
+              header: 'Teacher',
+              render: (l) => (
+                <div>
+                  <div className="font-medium text-slate-900">{l.teacher.fullName}</div>
+                  <div className="text-xs text-slate-500">{l.teacher.teacherCode}</div>
+                </div>
+              ),
+            },
+            {
+              key: 'dates',
+              header: 'Dates',
+              render: (l) =>
+                `${formatDateDDMMYY(l.fromDate)} → ${formatDateDDMMYY(l.toDate)} (${l.totalDays}d)`,
+            },
+            {
+              key: 'type',
+              header: 'Type & Reason',
+              render: (l) => (
+                <div>
+                  <span className="font-semibold text-xs">{l.leaveType}</span>
+                  <div className="text-xs text-slate-500">{l.reason}</div>
+                </div>
+              ),
+            },
+            {
+              key: 'status',
+              header: 'Status / Paid',
+              render: (l) => (
+                <div className="flex flex-wrap gap-1.5">
+                  <Badge
+                    tone={
+                      l.status === 'APPROVED'
+                        ? 'green'
+                        : l.status === 'REJECTED'
+                          ? 'red'
+                          : 'amber'
+                    }
+                  >
+                    {l.status}
+                  </Badge>
+                  {l.status === 'APPROVED' && (
+                    <Badge tone={l.isPaid ? 'blue' : 'slate'}>
+                      {l.isPaid ? `Paid (${l.paidDays}d)` : 'Unpaid'}
+                    </Badge>
+                  )}
+                </div>
+              ),
+            },
+            {
+              key: 'actions',
+              header: 'Decision',
+              align: 'right',
+              render: (l) =>
+                l.status === 'PENDING' && canApproveLeave ? (
+                  <div className="flex justify-end gap-2">
+                    <Button
+                      size="sm"
+                      className="bg-emerald-600 text-white hover:bg-emerald-700"
+                      onClick={() => handleReviewLeave(l.id, 'APPROVED')}
+                    >
+                      Approve
+                    </Button>
+                    <Button
+                      size="sm"
+                      className="bg-red-600 text-white hover:bg-red-700"
+                      onClick={() => handleReviewLeave(l.id, 'REJECTED')}
+                    >
+                      Reject
+                    </Button>
+                  </div>
+                ) : (
+                  <span className="text-xs text-slate-400">
+                    {l.status === 'PENDING' ? 'Pending Admin Approval' : l.adminRemarks || 'Reviewed'}
+                  </span>
+                ),
+            },
+          ]}
+        />
+        </div>
+      )}
+
+      {showAttendance && (
+      <>
 
       <Card className="p-4">
         <div className="flex flex-wrap items-end gap-3">
@@ -482,6 +884,8 @@ export const AttendancePage: React.FC = () => {
           </Card>
         );
       })()}
+      </>
+      )}
     </div>
   );
 };

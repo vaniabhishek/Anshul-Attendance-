@@ -25,12 +25,15 @@ const AppRoutes: React.FC = () => {
     <AdminLayout>
       <Routes>
         <Route path="/" element={<DashboardPage />} />
-        <Route path="/settings" element={<SettingsAndRbacPage />} />
+        <Route path="/settings" element={<SettingsAndRbacPage mode="settings" />} />
+        <Route path="/rbac" element={<SettingsAndRbacPage mode="rbac" />} />
+        <Route path="/users" element={<SettingsAndRbacPage mode="users" />} />
         <Route path="/academics" element={<AcademicsPage />} />
         <Route path="/students" element={<StudentsPage />} />
         <Route path="/teachers" element={<TeachersPage />} />
         <Route path="/face-enrollment" element={<FaceEnrollmentDirectoryPage />} />
-        <Route path="/attendance" element={<AttendancePage />} />
+        <Route path="/attendance" element={<AttendancePage mode="attendance" />} />
+        <Route path="/leave-approvals" element={<AttendancePage mode="leaves" />} />
         <Route path="/reports" element={<ReportsPage />} />
         <Route path="/notifications" element={<NotificationsPage />} />
         <Route path="/analytics" element={<AnalyticsPage />} />

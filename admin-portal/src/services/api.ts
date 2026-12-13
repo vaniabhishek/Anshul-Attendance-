@@ -1,4 +1,11 @@
-import { LoginResponse, PermissionItem, RoleWithPermissions, SessionRecord, SystemSettingItem } from '@/types/auth';
+import {
+  LoginResponse,
+  ManagedUser,
+  PermissionItem,
+  RoleWithPermissions,
+  SessionRecord,
+  SystemSettingItem,
+} from '@/types/auth';
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api/v1';
 
@@ -99,11 +106,44 @@ export const rbacApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  deleteRole: (roleId: string) =>
+    apiRequest<{ ok: boolean }>(`/rbac/roles/${roleId}`, { method: 'DELETE' }),
   updateRolePermissions: (roleId: string, permissionIds: string[]) =>
     apiRequest<RoleWithPermissions>(`/rbac/roles/${roleId}/permissions`, {
       method: 'PUT',
       body: JSON.stringify({ permissionIds }),
     }),
+  listUsers: () => apiRequest<ManagedUser[]>('/rbac/users'),
+  createUser: (payload: {
+    username: string;
+    fullName: string;
+    email?: string;
+    mobile?: string;
+    roleId: string;
+    pin: string;
+    isActive?: boolean;
+  }) =>
+    apiRequest<ManagedUser>('/rbac/users', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateUser: (
+    userId: string,
+    payload: {
+      fullName?: string;
+      email?: string;
+      mobile?: string;
+      roleId?: string;
+      pin?: string;
+      isActive?: boolean;
+    },
+  ) =>
+    apiRequest<ManagedUser>(`/rbac/users/${userId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  deleteUser: (userId: string) =>
+    apiRequest<{ ok: boolean }>(`/rbac/users/${userId}`, { method: 'DELETE' }),
 };
 
 export const settingsApi = {

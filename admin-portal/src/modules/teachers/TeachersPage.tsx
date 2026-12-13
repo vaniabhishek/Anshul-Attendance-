@@ -25,6 +25,9 @@ export const TeachersPage: React.FC = () => {
     faceEnrolledCount: 0,
   });
   const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [loginFilter, setLoginFilter] = useState('');
+  const [faceFilter, setFaceFilter] = useState('');
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   // Add Teacher Modal
@@ -240,9 +243,48 @@ export const TeachersPage: React.FC = () => {
           </Card>
 
           <DataTable
-            rows={teachers}
+            rows={teachers.filter((t) => {
+              if (statusFilter && t.status !== statusFilter) return false;
+              if (loginFilter === 'WITH_PIN' && !t.user) return false;
+              if (loginFilter === 'NO_PIN' && t.user) return false;
+              if (faceFilter && t.faceEnrollmentStatus !== faceFilter) return false;
+              return true;
+            })}
             keyExtractor={(t) => t.id}
             totalLabel="Total Teachers"
+            searchPlaceholder="Search Teacher ID, name, mobile..."
+            toolbarLeft={
+              <>
+                <select
+                  value={loginFilter}
+                  onChange={(e) => setLoginFilter(e.target.value)}
+                  className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-700"
+                >
+                  <option value="">All Login Accounts</option>
+                  <option value="WITH_PIN">With PIN</option>
+                  <option value="NO_PIN">No PIN Set</option>
+                </select>
+                <select
+                  value={faceFilter}
+                  onChange={(e) => setFaceFilter(e.target.value)}
+                  className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-700"
+                >
+                  <option value="">All Face Status</option>
+                  <option value="ENROLLED">ENROLLED</option>
+                  <option value="NOT_ENROLLED">NOT_ENROLLED</option>
+                </select>
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-700"
+                >
+                  <option value="">All Statuses</option>
+                  <option value="ACTIVE">ACTIVE</option>
+                  <option value="INACTIVE">INACTIVE</option>
+                  <option value="ON_LEAVE">ON_LEAVE</option>
+                </select>
+              </>
+            }
             columns={[
               {
                 key: 'code',

@@ -12,6 +12,7 @@ import {
 import { DataTable } from '@/components/data-table/DataTable';
 import { Card } from '@/components/ui/primitives';
 import { apiRequest } from '@/services/api';
+import { formatDateDDMMYY } from '@/utils/dateTimeFormat';
 
 interface OverviewResponse {
   kpis: {
@@ -97,9 +98,13 @@ export const AnalyticsPage: React.FC = () => {
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={data?.trend ?? []}>
               <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey="date" tick={{ fontSize: 11 }} />
+              <XAxis
+                dataKey="date"
+                tick={{ fontSize: 11 }}
+                tickFormatter={(v) => formatDateDDMMYY(String(v))}
+              />
               <YAxis allowDecimals={false} />
-              <Tooltip />
+              <Tooltip labelFormatter={(v) => formatDateDDMMYY(String(v))} />
               <Legend />
               <Bar dataKey="present" name="Present" fill="#10b981" stackId="a" />
               <Bar dataKey="late" name="Late" fill="#f59e0b" stackId="a" />

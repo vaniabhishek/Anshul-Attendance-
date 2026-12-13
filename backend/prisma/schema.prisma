@@ -126,8 +126,10 @@ model Role {
 
 model Permission {
   id          String           @id @default(uuid()) @db.Uuid
-  key         String           @unique // e.g., "students:read", "attendance:submit"
+  key         String           @unique // e.g., "masters.students:view"
   module      String
+  mainModule  String           @default("General") @map("main_module")
+  innerModule String           @default("General") @map("inner_module")
   action      String
   description String?
   roles       RolePermission[]
@@ -301,6 +303,7 @@ model Teacher {
   classTeacherSections SectionMaster[]          @relation("SectionClassTeacher")
   allocations          TeacherAllocation[]
   attendanceRecords    TeacherAttendanceRecord[]
+  leaveRequests        TeacherLeaveRequest[]
 
   @@map("teachers")
 }
@@ -603,4 +606,61 @@ model SystemAuditLog {
   @@index([module, createdAt])
   @@index([userId])
   @@map("system_audit_logs")
+}
+
+// ==========================================
+// 7. TEACHER LEAVE PLANNER, HOLIDAYS & MONTH LOCK
+// ==========================================
+
+enum LeaveRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model TeacherLeaveRequest {
+  id           String             @id @default(uuid()) @db.Uuid
+  teacherId    String             @map("teacher_id") @db.Uuid
+  leaveType    String             @map("leave_type") // CASUAL, SICK, EMERGENCY, UNPAID, OFFICIAL_DUTY
+  fromDate     DateTime           @map("from_date") @db.Date
+  toDate       DateTime           @map("to_date") @db.Date
+  isHalfDay    Boolean            @default(false) @map("is_half_day")
+  totalDays    Float              @map("total_days")
+  reason       String
+  status       LeaveRequestStatus @default(PENDING)
+  isPaid       Boolean            @default(false) @map("is_paid")
+  paidDays     Float              @default(0) @map("paid_days")
+  adminRemarks String?            @map("admin_remarks")
+  reviewedById String?            @map("reviewed_by_id") @db.Uuid
+  reviewedAt   DateTime?          @map("reviewed_at")
+  createdAt    DateTime           @default(now()) @map("created_at")
+
+  teacher Teacher @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+
+  @@index([teacherId, fromDate, toDate])
+  @@index([status])
+  @@map("teacher_leave_requests")
+}
+
+model AcademicHoliday {
+  id          String   @id @default(uuid()) @db.Uuid
+  holidayDate DateTime @unique @map("holiday_date") @db.Date
+  name        String
+  holidayType String   @default("FESTIVAL") @map("holiday_type") // FESTIVAL, GOVT, SCHOOL, SPECIAL_WORKING
+  isWorking   Boolean  @default(false) @map("is_working")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@map("academic_holidays")
+}
+
+model FinalizedMonth {
+  id           String   @id @default(uuid()) @db.Uuid
+  monthKey     String   @unique @map("month_key") // YYYY-MM
+  isLocked     Boolean  @default(true) @map("is_locked")
+  lockedById   String?  @map("locked_by_id") @db.Uuid
+  lockedAt     DateTime @default(now()) @map("locked_at")
+  reopenReason String?  @map("reopen_reason")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@map("finalized_months")
 }

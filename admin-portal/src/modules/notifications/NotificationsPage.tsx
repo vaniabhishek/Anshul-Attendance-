@@ -14,12 +14,18 @@ interface QueueItem {
   template: { code: string; name: string };
 }
 
-export const NotificationsPage: React.FC = () => {
+export const NotificationsPage: React.FC<{ embeddedChannel?: 'EMAIL' | 'SMS' }> = ({
+  embeddedChannel,
+}) => {
   const [queue, setQueue] = useState<QueueItem[]>([]);
-  const [channel, setChannel] = useState<'EMAIL' | 'SMS'>('EMAIL');
+  const [channel, setChannel] = useState<'EMAIL' | 'SMS'>(embeddedChannel ?? 'EMAIL');
   const [recipient, setRecipient] = useState('');
   const [message, setMessage] = useState('Dear Parent, your ward attendance was marked today.');
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (embeddedChannel) setChannel(embeddedChannel);
+  }, [embeddedChannel]);
 
   const loadQueue = async () => {
     const res = await apiRequest<{ queue: QueueItem[] }>('/notifications/queue');
@@ -61,12 +67,20 @@ export const NotificationsPage: React.FC = () => {
     }
   };
 
+  const visibleQueue = embeddedChannel
+    ? queue.filter((q) => q.channel === embeddedChannel)
+    : queue;
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-slate-900">
-            Email (SMTP) & MSG91 DLT SMS Notifications
+            {embeddedChannel === 'EMAIL'
+              ? 'Email (SMTP) Notifications'
+              : embeddedChannel === 'SMS'
+                ? 'SMS (MSG91 DLT) Notifications'
+                : 'Email (SMTP) & MSG91 DLT SMS Notifications'}
           </h1>
           <p className="text-sm text-slate-500">
             Absence alerts, retry queue, and delivery test console.
@@ -93,15 +107,20 @@ export const NotificationsPage: React.FC = () => {
         <h2 className="mb-3 text-sm font-semibold text-slate-800">
           Send Test Notification
         </h2>
-        <form onSubmit={handleSendTest} className="grid gap-3 md:grid-cols-4">
-          <select
-            value={channel}
-            onChange={(e) => setChannel(e.target.value as 'EMAIL' | 'SMS')}
-            className="rounded-lg border px-3 py-2 text-sm"
-          >
-            <option value="EMAIL">Email (SMTP)</option>
-            <option value="SMS">SMS (MSG91 DLT)</option>
-          </select>
+        <form
+          onSubmit={handleSendTest}
+          className={`grid gap-3 ${embeddedChannel ? 'md:grid-cols-3' : 'md:grid-cols-4'}`}
+        >
+          {!embeddedChannel && (
+            <select
+              value={channel}
+              onChange={(e) => setChannel(e.target.value as 'EMAIL' | 'SMS')}
+              className="rounded-lg border px-3 py-2 text-sm"
+            >
+              <option value="EMAIL">Email (SMTP)</option>
+              <option value="SMS">SMS (MSG91 DLT)</option>
+            </select>
+          )}
           <Input
             placeholder={channel === 'EMAIL' ? 'parent@example.com' : '919876543210'}
             value={recipient}
@@ -119,7 +138,7 @@ export const NotificationsPage: React.FC = () => {
       </Card>
 
       <DataTable
-        rows={queue}
+        rows={visibleQueue}
         keyExtractor={(q) => q.id}
         totalLabel="Total Queued"
         columns={[

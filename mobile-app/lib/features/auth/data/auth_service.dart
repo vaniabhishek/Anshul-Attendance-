@@ -23,6 +23,12 @@ class AuthSession {
   final String fullName;
   final String roleName;
   final List<String> permissions;
+
+  bool hasAnyPermission(List<String> required) {
+    if (required.isEmpty) return true;
+    final set = permissions.toSet();
+    return required.any(set.contains);
+  }
 }
 
 class AuthService {

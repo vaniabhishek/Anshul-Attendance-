@@ -162,3 +162,67 @@ export class TeacherClockDto {
   @MaxLength(250)
   remarks?: string;
 }
+
+export class CreateTeacherLeaveDto {
+  @IsString()
+  @MinLength(2)
+  @MaxLength(40)
+  teacherCode!: string;
+
+  @IsString()
+  @MinLength(2)
+  @MaxLength(30)
+  leaveType!: string; // CASUAL, SICK, EMERGENCY, UNPAID, OFFICIAL_DUTY
+
+  @IsDateString()
+  fromDate!: string;
+
+  @IsDateString()
+  toDate!: string;
+
+  @IsOptional()
+  @IsBoolean()
+  isHalfDay?: boolean;
+
+  @IsString()
+  @MinLength(3)
+  @MaxLength(400)
+  reason!: string;
+}
+
+export class ReviewTeacherLeaveDto {
+  @IsString()
+  @Matches(/^(APPROVED|REJECTED)$/, { message: 'Decision must be APPROVED or REJECTED' })
+  decision!: 'APPROVED' | 'REJECTED';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  adminRemarks?: string;
+}
+
+export class CreateAcademicHolidayDto {
+  @IsDateString()
+  holidayDate!: string;
+
+  @IsString()
+  @MinLength(2)
+  @MaxLength(120)
+  name!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  holidayType?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  isWorking?: boolean;
+}
+
+export class ReopenMonthDto {
+  @IsString()
+  @MinLength(3)
+  @MaxLength(300)
+  reason!: string;
+}

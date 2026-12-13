@@ -47,8 +47,23 @@ export interface PermissionItem {
   id: string;
   key: string;
   module: string;
+  mainModule?: string;
+  innerModule?: string;
   action: string;
   description?: string | null;
+}
+
+export interface ManagedUser {
+  id: string;
+  username: string;
+  fullName: string;
+  email?: string | null;
+  mobile?: string | null;
+  roleId: string;
+  isActive: boolean;
+  createdAt: string;
+  role: RoleSummary;
+  _count?: { sessions: number };
 }
 
 export interface RoleWithPermissions {

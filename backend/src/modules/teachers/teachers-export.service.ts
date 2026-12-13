@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import * as ExcelJS from 'exceljs';
 import PDFDocument = require('pdfkit');
+import { formatDateDDMMYY } from '../../common/utils/date-format';
 
 export interface TeacherAttendanceExportRow {
   teacherCode: string;
@@ -12,6 +13,20 @@ export interface TeacherAttendanceExportRow {
   isLate: boolean;
   lateMinutes: number;
   remarks: string;
+}
+
+export interface TeacherMonthlyPayrollRow {
+  teacherCode: string;
+  fullName: string;
+  workingDays: number;
+  presentDays: number;
+  lateDays: number;
+  halfDays: number;
+  paidLeaveDays: number;
+  unpaidOrAbsentDays: number;
+  latePenaltyDeductionDays: number;
+  effectiveAttendanceDays: number;
+  salaryPayableDays: number;
 }
 
 @Injectable()
@@ -190,6 +205,79 @@ export class TeachersExportService {
       buffer: pdfBuffer,
       contentType: 'application/pdf',
       filename: `teacher_attendance_${dateLabel}.pdf`,
+    };
+  }
+
+  async exportTeacherMonthlyPayroll(
+    rows: TeacherMonthlyPayrollRow[],
+    monthKey: string,
+    isLocked: boolean,
+    schoolName: string,
+  ): Promise<{ buffer: Buffer; contentType: string; filename: string }> {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet(`Payroll ${monthKey}`);
+
+    ws.addRow([`${schoolName} — Teacher Monthly Payroll Attendance (${monthKey})`]);
+    ws.addRow([
+      `Status: ${isLocked ? 'FINALIZED & LOCKED' : 'OPEN (PRELIMINARY)'} | Generated: ${formatDateDDMMYY(new Date())}`,
+    ]);
+    ws.addRow([]);
+
+    const header = ws.addRow([
+      'Teacher ID',
+      'Teacher Name',
+      'Scheduled Working Days',
+      'Present Days',
+      'Late Arrivals',
+      'Half Days',
+      'Approved Paid Leave',
+      'Unpaid / Absent Days',
+      'Late Penalty Deduction',
+      'Effective Attendance Days',
+      'Salary-Payable Days',
+    ]);
+    header.font = { bold: true };
+
+    for (const r of rows) {
+      ws.addRow([
+        r.teacherCode,
+        r.fullName,
+        r.workingDays,
+        r.presentDays,
+        r.lateDays,
+        r.halfDays,
+        r.paidLeaveDays,
+        r.unpaidOrAbsentDays,
+        r.latePenaltyDeductionDays,
+        r.effectiveAttendanceDays,
+        r.salaryPayableDays,
+      ]);
+    }
+
+    const sum = (fn: (r: TeacherMonthlyPayrollRow) => number) =>
+      Number(rows.reduce((acc, r) => acc + fn(r), 0).toFixed(2));
+
+    const totalRow = ws.addRow([
+      'TOTAL',
+      `${rows.length} Teachers`,
+      sum((r) => r.workingDays),
+      sum((r) => r.presentDays),
+      sum((r) => r.lateDays),
+      sum((r) => r.halfDays),
+      sum((r) => r.paidLeaveDays),
+      sum((r) => r.unpaidOrAbsentDays),
+      sum((r) => r.latePenaltyDeductionDays),
+      sum((r) => r.effectiveAttendanceDays),
+      sum((r) => r.salaryPayableDays),
+    ]);
+    totalRow.font = { bold: true };
+
+    const arrayBuf = await wb.xlsx.writeBuffer();
+    return {
+      buffer: Buffer.from(arrayBuf),
+      contentType:
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      filename: `teacher-payroll-${monthKey}.xlsx`,
     };
   }
 }

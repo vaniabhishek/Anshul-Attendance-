@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import * as ExcelJS from 'exceljs';
 import PDFDocument = require('pdfkit');
+import { formatDateDDMMYY } from '../../common/utils/date-format';
 import { PrismaService } from '../../prisma/prisma.module';
 
 export interface ClassReportRow {
@@ -189,7 +190,11 @@ export class ReportsService {
     format: 'xlsx' | 'csv' | 'pdf',
     params: { from?: string; to?: string; classId?: string; sectionId?: string },
   ): Promise<{ buffer: Buffer; mimeType: string; filename: string }> {
-    const report = await this.getClassSummaryReport(params);
+    const [report, schoolProfile] = await Promise.all([
+      this.getClassSummaryReport(params),
+      this.prisma.schoolProfile.findFirst({ select: { schoolName: true } }),
+    ]);
+    const schoolName = schoolProfile?.schoolName || 'Anshul Vidhya Mandir - AVM Bhabra';
 
     if (format === 'csv') {
       const lines = [
@@ -251,10 +256,14 @@ export class ReportsService {
       doc.on('end', () => resolve(Buffer.concat(chunks)));
       doc.on('error', reject);
 
-      doc.fontSize(16).text('School Attendance Summary Report', { align: 'center' });
-      doc.fontSize(10).text(`Period: ${report.range.from} to ${report.range.to}`, {
-        align: 'center',
-      });
+      doc.fontSize(14).font('Helvetica-Bold').text(schoolName, { align: 'center' });
+      doc.fontSize(12).font('Helvetica').text('School Attendance Summary Report', { align: 'center' });
+      doc.fontSize(10).text(
+        `Period: ${formatDateDDMMYY(report.range.from)} to ${formatDateDDMMYY(report.range.to)}`,
+        {
+          align: 'center',
+        },
+      );
       doc.moveDown(1);
 
       doc.fontSize(9).font('Helvetica-Bold');

@@ -1,46 +1,34 @@
 import { PrismaClient } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
+import { MATRIX_PERMISSION_CATALOG } from '../src/modules/rbac/rbac.catalog';
 
 const prisma = new PrismaClient();
 
-const SYSTEM_PERMISSIONS = [
-  // Auth & RBAC
-  { key: 'auth:sessions:manage', module: 'auth', action: 'manage', description: 'View and revoke active device sessions' },
-  { key: 'rbac:roles:read', module: 'rbac', action: 'read', description: 'View roles and permission matrix' },
-  { key: 'rbac:roles:write', module: 'rbac', action: 'write', description: 'Create/edit roles and assign permissions' },
-
-  // Masters & People
-  { key: 'masters:read', module: 'masters', action: 'read', description: 'View academic years, classes, sections' },
-  { key: 'masters:write', module: 'masters', action: 'write', description: 'Manage academic years, classes, sections & imports' },
-  { key: 'students:read', module: 'students', action: 'read', description: 'View student directory and profiles' },
-  { key: 'students:write', module: 'students', action: 'write', description: 'Create, edit, import/export, deactivate students' },
-  { key: 'teachers:read', module: 'teachers', action: 'read', description: 'View teacher directory and mappings' },
-  { key: 'teachers:write', module: 'teachers', action: 'write', description: 'Manage teachers, allocations, and mobile PINs' },
-
-  // Biometrics
-  { key: 'biometrics:enroll', module: 'biometrics', action: 'enroll', description: 'Enroll and re-enroll student/teacher facial vectors' },
-  { key: 'biometrics:delete', module: 'biometrics', action: 'delete', description: 'Revoke and permanently delete biometric profiles' },
-  { key: 'biometrics:sync', module: 'biometrics', action: 'sync', description: 'Download encrypted biometric bundles for offline app' },
-
-  // Attendance & Reports
-  { key: 'attendance:mark', module: 'attendance', action: 'mark', description: 'Conduct face recognition or manual attendance' },
-  { key: 'attendance:review', module: 'attendance', action: 'review', description: 'Review, override, and submit attendance sessions' },
-  { key: 'attendance:teacher', module: 'attendance', action: 'teacher', description: 'Mark and review teacher attendance' },
-  { key: 'reports:read', module: 'reports', action: 'read', description: 'View and export attendance reports and analytics' },
-
-  // Notifications & Settings
-  { key: 'notifications:manage', module: 'notifications', action: 'manage', description: 'Manage email/SMS templates, rules, and retries' },
-  { key: 'settings:manage', module: 'settings', action: 'manage', description: 'Configure school settings, idle timeout, and late rules' },
-  { key: 'audit:read', module: 'audit', action: 'read', description: 'View system and biometric audit logs' },
-];
-
 async function main() {
-  console.log('Seeding RBAC permissions...');
-  for (const perm of SYSTEM_PERMISSIONS) {
+  console.log('Seeding RBAC matrix permissions...');
+  const catalogKeys = MATRIX_PERMISSION_CATALOG.map((p) => p.key);
+  await prisma.permission.deleteMany({
+    where: { key: { notIn: catalogKeys } },
+  });
+
+  for (const perm of MATRIX_PERMISSION_CATALOG) {
     await prisma.permission.upsert({
       where: { key: perm.key },
-      update: { module: perm.module, action: perm.action, description: perm.description },
-      create: perm,
+      update: {
+        module: perm.module,
+        mainModule: perm.mainModule,
+        innerModule: perm.innerModule,
+        action: perm.action,
+        description: perm.description,
+      },
+      create: {
+        key: perm.key,
+        module: perm.module,
+        mainModule: perm.mainModule,
+        innerModule: perm.innerModule,
+        action: perm.action,
+        description: perm.description,
+      },
     });
   }
 
@@ -78,16 +66,9 @@ async function main() {
     },
   });
 
-  const teacherPermissionKeys = new Set([
-    'masters:read',
-    'students:read',
-    'students:write',
-    'biometrics:enroll',
-    'biometrics:sync',
-    'attendance:mark',
-    'attendance:review',
-    'attendance:teacher',
-  ]);
+  const teacherPermissionKeys = new Set(
+    MATRIX_PERMISSION_CATALOG.filter((p) => p.teacherDefault).map((p) => p.key),
+  );
 
   for (const perm of allPermissions.filter((p) => teacherPermissionKeys.has(p.key))) {
     await prisma.rolePermission.upsert({
@@ -122,10 +103,12 @@ async function main() {
   // 4. Default School Profile
   await prisma.schoolProfile.upsert({
     where: { schoolCode: 'SCH-001' },
-    update: {},
+    update: {
+      schoolName: 'Anshul Vidhya Mandir - AVM Bhabra',
+    },
     create: {
       schoolCode: 'SCH-001',
-      schoolName: 'Anshul Model Public School',
+      schoolName: 'Anshul Vidhya Mandir - AVM Bhabra',
       email: 'info@school.local',
       timezone: 'Asia/Kolkata',
     },
@@ -176,6 +159,17 @@ async function main() {
       valueJson: { highConfidence: 0.68, lowConfidenceMin: 0.55, duplicateAlert: 0.75 },
       isSecret: false,
       description: 'Cosine similarity thresholds for MobileFaceNet matching.',
+    },
+    {
+      key: 'attendance.teacher_leave_policy',
+      category: 'LATE_RULE',
+      valueJson: {
+        monthlyPaidLeaves: 1,
+        carryForward: false,
+        sandwichRule: false,
+      },
+      isSecret: false,
+      description: 'Configurable monthly paid leave allowance for teachers (requires Admin approval).',
     },
   ];
 

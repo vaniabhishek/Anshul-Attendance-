@@ -46,7 +46,7 @@ export class StudentsService {
 
   async listStudents(q: StudentFilterQuery) {
     const page = Math.max(1, q.page ?? 1);
-    const pageSize = Math.min(200, Math.max(1, q.pageSize ?? 50));
+    const pageSize = Math.min(2000, Math.max(1, q.pageSize ?? 50));
     const where = this.buildWhere(q);
 
     const [items, total, activeCount, enrolledCount] = await Promise.all([
