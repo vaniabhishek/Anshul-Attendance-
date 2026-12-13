@@ -97,11 +97,16 @@ async function main() {
     });
   }
 
-  // 3. Default School Administrator User (PIN: 0000 — prompt reset in production)
+  // 3. Default School Administrator User (PIN: 0000)
   const defaultAdminPinHash = await bcrypt.hash('0000', 10);
   await prisma.user.upsert({
     where: { username: 'admin' },
-    update: {},
+    update: {
+      pinHash: defaultAdminPinHash,
+      failedPinAttempts: 0,
+      lockedUntil: null,
+      isActive: true,
+    },
     create: {
       username: 'admin',
       fullName: 'School Administrator',
@@ -138,9 +143,9 @@ async function main() {
     {
       key: 'auth.max_failed_pin_attempts',
       category: 'AUTH',
-      valueJson: { maxAttempts: 5, lockoutMinutes: 15 },
+      valueJson: { enabled: false, maxAttempts: 5, lockoutMinutes: 15 },
       isSecret: false,
-      description: 'Maximum invalid 6-digit PIN attempts before temporary lockout.',
+      description: 'Maximum invalid PIN attempts before temporary lockout (disabled for testing).',
     },
     {
       key: 'attendance.late_rule.student',

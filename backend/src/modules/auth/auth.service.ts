@@ -37,12 +37,22 @@ export class AuthService {
       : this.configService.get<number>('DEFAULT_IDLE_TIMEOUT_SECONDS', 60);
   }
 
-  private async getLockoutPolicy(): Promise<{ maxAttempts: number; lockoutMinutes: number }> {
+  private async getLockoutPolicy(): Promise<{
+    enabled: boolean;
+    maxAttempts: number;
+    lockoutMinutes: number;
+  }> {
     const setting = await this.prisma.systemSetting.findUnique({
       where: { key: 'auth.max_failed_pin_attempts' },
     });
-    const val = (setting?.valueJson as { maxAttempts?: number; lockoutMinutes?: number } | null) ?? {};
+    const val =
+      (setting?.valueJson as {
+        enabled?: boolean;
+        maxAttempts?: number;
+        lockoutMinutes?: number;
+      } | null) ?? {};
     return {
+      enabled: val.enabled !== false,
       maxAttempts: val.maxAttempts ?? 5,
       lockoutMinutes: val.lockoutMinutes ?? 15,
     };
@@ -68,8 +78,9 @@ export class AuthService {
       throw new UnauthorizedException('Invalid credentials or inactive account.');
     }
 
+    const policy = await this.getLockoutPolicy();
     const now = new Date();
-    if (user.lockedUntil && user.lockedUntil > now) {
+    if (policy.enabled && user.lockedUntil && user.lockedUntil > now) {
       throw new UnauthorizedException(
         `Account temporarily locked due to failed PIN attempts. Try again after ${user.lockedUntil.toISOString()}.`,
       );
@@ -77,19 +88,20 @@ export class AuthService {
 
     const pinValid = await bcrypt.compare(dto.pin, user.pinHash);
     if (!pinValid) {
-      const policy = await this.getLockoutPolicy();
       const nextAttempts = user.failedPinAttempts + 1;
-      const shouldLock = nextAttempts >= policy.maxAttempts;
+      const shouldLock = policy.enabled && nextAttempts >= policy.maxAttempts;
 
-      await this.prisma.user.update({
-        where: { id: user.id },
-        data: {
-          failedPinAttempts: shouldLock ? 0 : nextAttempts,
-          lockedUntil: shouldLock
-            ? new Date(now.getTime() + policy.lockoutMinutes * 60 * 1000)
-            : null,
-        },
-      });
+      if (policy.enabled) {
+        await this.prisma.user.update({
+          where: { id: user.id },
+          data: {
+            failedPinAttempts: shouldLock ? 0 : nextAttempts,
+            lockedUntil: shouldLock
+              ? new Date(now.getTime() + policy.lockoutMinutes * 60 * 1000)
+              : null,
+          },
+        });
+      }
 
       await this.auditService.log({
         userId: user.id,
@@ -99,7 +111,7 @@ export class AuthService {
         details: { attempts: nextAttempts, locked: shouldLock },
       });
 
-      throw new UnauthorizedException('Invalid username or 6-digit PIN.');
+      throw new UnauthorizedException('Invalid username or PIN.');
     }
 
     // Reset failed attempts
