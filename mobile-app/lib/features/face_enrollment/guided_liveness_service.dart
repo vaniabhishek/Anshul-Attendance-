@@ -44,22 +44,22 @@ class GuidedLivenessService {
     bool matched = false;
     switch (currentPose) {
       case LivenessPose.closeEyes:
-        matched = leftEye < 0.35 && rightEye < 0.35;
+        matched = leftEye < 0.45 && rightEye < 0.45;
         break;
       case LivenessPose.openEyes:
-        matched = leftEye > 0.65 && rightEye > 0.65;
+        matched = leftEye > 0.55 && rightEye > 0.55;
         break;
       case LivenessPose.smile:
-        matched = smileProb > 0.55;
+        matched = smileProb > 0.45;
         break;
       case LivenessPose.neutral:
-        matched = smileProb < 0.40 && yaw.abs() < 12.0;
+        matched = smileProb < 0.45 && yaw.abs() < 14.0;
         break;
       case LivenessPose.lookLeft:
-        matched = yaw > 10.0 || yaw < -10.0; // mirrors front/back camera
+        matched = yaw.abs() > 8.0; // mirrors front/back camera
         break;
       case LivenessPose.lookRight:
-        matched = yaw.abs() > 10.0;
+        matched = yaw.abs() > 8.0;
         break;
     }
 

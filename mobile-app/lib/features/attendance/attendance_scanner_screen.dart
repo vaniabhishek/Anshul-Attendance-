@@ -392,9 +392,28 @@ class _AttendanceScannerScreenState extends State<AttendanceScannerScreen> {
       body: Column(
         children: [
           Expanded(
-            child: _cameraController != null && _cameraController!.value.isInitialized
-                ? CameraPreview(_cameraController!)
-                : const Center(child: CircularProgressIndicator()),
+            child: Container(
+              color: Colors.black,
+              alignment: Alignment.center,
+              padding: const EdgeInsets.all(16),
+              child: _cameraController != null &&
+                      _cameraController!.value.isInitialized
+                  ? AspectRatio(
+                      aspectRatio: 1,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(24),
+                        child: FittedBox(
+                          fit: BoxFit.cover,
+                          child: SizedBox(
+                            width: _cameraController!.value.previewSize?.height ?? 480,
+                            height: _cameraController!.value.previewSize?.width ?? 640,
+                            child: CameraPreview(_cameraController!),
+                          ),
+                        ),
+                      ),
+                    )
+                  : const Center(child: CircularProgressIndicator()),
+            ),
           ),
           Container(
             color: Colors.black87,

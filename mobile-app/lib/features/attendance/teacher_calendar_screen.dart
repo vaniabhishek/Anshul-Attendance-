@@ -16,10 +16,8 @@ class TeacherCalendarScreen extends StatefulWidget {
 }
 
 class _TeacherCalendarScreenState extends State<TeacherCalendarScreen> {
-  final TextEditingController _teacherController = TextEditingController();
-
-  List<dynamic> _teachers = [];
-  String _searchQuery = '';
+  List<Map<String, String>> _teachers = [];
+  bool _loadingTeachers = true;
   String _selectedTeacherCode = '';
   String _selectedTeacherName = '';
   DateTime _activeMonth = DateTime(DateTime.now().year, DateTime.now().month);
@@ -45,33 +43,51 @@ class _TeacherCalendarScreenState extends State<TeacherCalendarScreen> {
     _loadTeachers();
   }
 
-  @override
-  void dispose() {
-    _teacherController.dispose();
-    super.dispose();
-  }
-
   Future<void> _loadTeachers() async {
     final localDb = LocalDbService();
+    final List<Map<String, String>> normalized = [];
     try {
-      final today = DateTime.now().toIso8601String().split('T').first;
       final resp = await http.get(
-        Uri.parse('${AppConfig.apiBaseUrl}/teachers/attendance?date=$today'),
+        Uri.parse('${AppConfig.apiBaseUrl}/teachers'),
         headers: _headers,
       );
       if (resp.statusCode >= 200 && resp.statusCode < 300) {
         final data = jsonDecode(resp.body) as Map<String, dynamic>;
-        final rows = (data['rows'] as List<dynamic>? ?? []);
-        if (mounted) {
-          setState(() => _teachers = rows);
+        final items = (data['items'] as List<dynamic>? ?? []);
+        for (final raw in items) {
+          final m = raw as Map<String, dynamic>;
+          final t = (m['teacher'] as Map<String, dynamic>?) ?? m;
+          final code = t['teacherCode']?.toString() ?? '';
+          final name = t['fullName']?.toString() ?? '';
+          if (code.isNotEmpty) {
+            normalized.add({'teacherCode': code, 'fullName': name});
+          }
         }
-        return;
       }
     } catch (_) {}
 
-    final cached = await localDb.loadCachedTeachers();
+    if (normalized.isEmpty) {
+      final cached = await localDb.loadCachedTeachers();
+      for (final raw in cached) {
+        final m = raw;
+        final t = (m['teacher'] as Map<String, dynamic>?) ?? m;
+        final code = t['teacherCode']?.toString() ?? '';
+        final name = t['fullName']?.toString() ?? '';
+        if (code.isNotEmpty) {
+          normalized.add({'teacherCode': code, 'fullName': name});
+        }
+      }
+    }
+
+    normalized.sort(
+      (a, b) => (a['fullName'] ?? '').compareTo(b['fullName'] ?? ''),
+    );
+
     if (mounted) {
-      setState(() => _teachers = cached);
+      setState(() {
+        _teachers = normalized;
+        _loadingTeachers = false;
+      });
     }
   }
 
@@ -116,18 +132,6 @@ class _TeacherCalendarScreenState extends State<TeacherCalendarScreen> {
     }
   }
 
-  void _selectTeacher(Map<String, dynamic> teacher) {
-    final code = teacher['teacherCode']?.toString() ?? '';
-    final name = teacher['fullName']?.toString() ?? '';
-    setState(() {
-      _selectedTeacherCode = code;
-      _selectedTeacherName = name;
-      _teacherController.text = code;
-      _searchQuery = '';
-    });
-    _loadCalendar(code);
-  }
-
   void _shiftMonth(int delta) {
     setState(() {
       _activeMonth = DateTime(_activeMonth.year, _activeMonth.month + delta);
@@ -135,19 +139,6 @@ class _TeacherCalendarScreenState extends State<TeacherCalendarScreen> {
     if (_selectedTeacherCode.isNotEmpty) {
       _loadCalendar(_selectedTeacherCode);
     }
-  }
-
-  List<dynamic> get _suggestions {
-    final q = _searchQuery.trim().toLowerCase();
-    if (q.isEmpty) return [];
-    return _teachers
-        .where((t) {
-          final code = (t['teacherCode'] ?? '').toString().toLowerCase();
-          final name = (t['fullName'] ?? '').toString().toLowerCase();
-          return code.contains(q) || name.contains(q);
-        })
-        .take(6)
-        .toList();
   }
 
   Color _statusColor(String status) {
@@ -191,53 +182,65 @@ class _TeacherCalendarScreenState extends State<TeacherCalendarScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'Teacher ID Lookup',
+                  'Select Teacher',
                   style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
                 ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _teacherController,
-                        onChanged: (v) => setState(() => _searchQuery = v),
-                        decoration: const InputDecoration(
-                          hintText: 'Type Teacher ID (e.g. TCH-001) or Name',
-                          prefixIcon: Icon(Icons.badge_outlined),
-                        ),
+                const SizedBox(height: 10),
+                if (_loadingTeachers)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 10),
+                    child: LinearProgressIndicator(minHeight: 3),
+                  ),
+                DropdownButtonFormField<String>(
+                  initialValue: _teachers.any(
+                          (t) => t['teacherCode'] == _selectedTeacherCode)
+                      ? _selectedTeacherCode
+                      : null,
+                  isExpanded: true,
+                  menuMaxHeight: 340,
+                  decoration: InputDecoration(
+                    hintText: _teachers.isEmpty
+                        ? 'Loading teachers...'
+                        : 'Choose a teacher',
+                    prefixIcon: const Icon(
+                      Icons.person_outline,
+                      color: AppTheme.royalBlue,
+                    ),
+                    filled: true,
+                    fillColor: const Color(0xFFF8FAFC),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 14,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                  items: _teachers.map((t) {
+                    final code = t['teacherCode'] ?? '';
+                    final name = t['fullName'] ?? '';
+                    return DropdownMenuItem<String>(
+                      value: code,
+                      child: Text(
+                        '$name ($code)',
+                        overflow: TextOverflow.ellipsis,
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton(
-                      onPressed: () {
-                        final code = _teacherController.text.trim();
-                        if (code.isNotEmpty) {
-                          setState(() {
-                            _selectedTeacherCode = code;
-                            _searchQuery = '';
-                          });
-                          _loadCalendar(code);
-                        }
-                      },
-                      child: const Text('View'),
-                    ),
-                  ],
-                ),
-                if (_suggestions.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  ..._suggestions.map((t) {
-                    final m = t as Map<String, dynamic>;
-                    return ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.person_outline,
-                          color: AppTheme.royalBlue),
-                      title: Text(m['fullName']?.toString() ?? ''),
-                      subtitle: Text(m['teacherCode']?.toString() ?? ''),
-                      onTap: () => _selectTeacher(m),
                     );
-                  }),
-                ],
+                  }).toList(),
+                  onChanged: (code) {
+                    if (code == null || code.isEmpty) return;
+                    final match = _teachers.firstWhere(
+                      (t) => t['teacherCode'] == code,
+                      orElse: () => {'teacherCode': code, 'fullName': ''},
+                    );
+                    setState(() {
+                      _selectedTeacherCode = code;
+                      _selectedTeacherName = match['fullName'] ?? '';
+                    });
+                    _loadCalendar(code);
+                  },
+                ),
                 const SizedBox(height: 12),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,

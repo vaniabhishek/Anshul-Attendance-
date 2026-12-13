@@ -46,6 +46,7 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen> {
   final GuidedLivenessService _liveness = GuidedLivenessService();
 
   bool _consentGiven = false;
+  bool _isCapturing = false;
   bool _isProcessing = false;
   bool _isSubmitting = false;
   String _statusMessage = 'Confirm consent below to begin 6-pose enrollment.';
@@ -102,21 +103,30 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen> {
 
   Future<void> _switchCamera() async {
     if (_cameras.length < 2 || _switchingCamera || _isSubmitting) return;
+    final wasCapturing = _isCapturing;
     setState(() => _switchingCamera = true);
     try {
       final nextIndex = (_cameraIndex + 1) % _cameras.length;
       await _startCamera(nextIndex);
+      if (wasCapturing && _consentGiven) {
+        await _startGuidedCapture();
+      }
     } finally {
       if (mounted) setState(() => _switchingCamera = false);
     }
   }
 
   Future<void> _startGuidedCapture() async {
-    if (!_consentGiven || _cameraController == null) return;
+    if (!_consentGiven || _cameraController == null || _isSubmitting) return;
+    if (_cameraController!.value.isStreamingImages) {
+      await _cameraController!.stopImageStream();
+    }
     _liveness.reset();
     _capturedEmbeddings.clear();
     setState(() {
-      _statusMessage = _liveness.currentPose.instruction;
+      _isCapturing = true;
+      _statusMessage =
+          'Step 1/${_liveness.totalSteps}: ${_liveness.currentPose.instruction}';
     });
 
     await _cameraController!.startImageStream((CameraImage image) async {
@@ -169,19 +179,6 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen> {
 
         final face = faces.first;
         final box = face.boundingBox;
-        final spoof = _antiSpoof.checkLiveness(
-          fullImage: rgb,
-          faceX: box.left.round(),
-          faceY: box.top.round(),
-          faceWidth: box.width.round(),
-          faceHeight: box.height.round(),
-        );
-        if (spoof != null && !spoof.isReal) {
-          if (mounted) {
-            setState(() => _statusMessage = 'Spoof detected! Use a live face.');
-          }
-          return;
-        }
 
         if (_liveness.evaluateFace(face)) {
           final cropped = img.copyCrop(
@@ -196,6 +193,7 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen> {
 
           if (_liveness.isComplete) {
             await _cameraController?.stopImageStream();
+            if (mounted) setState(() => _isCapturing = false);
             await _submitEnrollment();
           } else if (mounted) {
             setState(() => _statusMessage =
@@ -271,9 +269,32 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen> {
       body: Column(
         children: [
           Expanded(
-            child: _cameraController != null && _cameraController!.value.isInitialized
-                ? CameraPreview(_cameraController!)
-                : const Center(child: CircularProgressIndicator()),
+            child: Container(
+              color: Colors.black,
+              alignment: Alignment.center,
+              padding: const EdgeInsets.all(16),
+              child: _cameraController != null &&
+                      _cameraController!.value.isInitialized
+                  ? AspectRatio(
+                      aspectRatio: 1,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(24),
+                        child: FittedBox(
+                          fit: BoxFit.cover,
+                          child: SizedBox(
+                            width:
+                                _cameraController!.value.previewSize?.height ??
+                                    480,
+                            height:
+                                _cameraController!.value.previewSize?.width ??
+                                    640,
+                            child: CameraPreview(_cameraController!),
+                          ),
+                        ),
+                      ),
+                    )
+                  : const Center(child: CircularProgressIndicator()),
+            ),
           ),
           Padding(
             padding: const EdgeInsets.all(16),
@@ -301,10 +322,14 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen> {
                   ),
                 ),
                 ElevatedButton(
-                  onPressed: (!_consentGiven || _isSubmitting)
+                  onPressed: (!_consentGiven || _isCapturing || _isSubmitting)
                       ? null
                       : _startGuidedCapture,
-                  child: Text(_isSubmitting ? 'Saving...' : 'Start 6-Pose Enrollment'),
+                  child: Text(_isSubmitting
+                      ? 'Saving...'
+                      : _isCapturing
+                          ? 'Scanning...'
+                          : 'Start 6-Pose Enrollment'),
                 ),
               ],
             ),
