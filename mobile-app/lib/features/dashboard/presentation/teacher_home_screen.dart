@@ -103,7 +103,7 @@ class TeacherHomeScreen extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Anshul - CheckIn • ${session.fullName}',
+              'Anshul - CheckIn App • ${session.fullName}',
               style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
               overflow: TextOverflow.ellipsis,
             ),

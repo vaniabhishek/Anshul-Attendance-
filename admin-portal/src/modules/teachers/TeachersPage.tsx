@@ -164,7 +164,7 @@ export const TeachersPage: React.FC = () => {
         <div>
           <h2 className="text-xl font-bold text-slate-900">Teacher Management & Attendance</h2>
           <p className="text-sm text-slate-500">
-            Manage teachers, class mappings, mobile 4-digit PIN accounts, and daily teacher attendance
+            Manage teachers, class mappings, mobile PIN accounts (4–6 digits), and daily teacher attendance
           </p>
         </div>
 
@@ -509,7 +509,7 @@ export const TeachersPage: React.FC = () => {
                   checked={form.createLoginAccount}
                   onChange={(e) => setForm({ ...form, createLoginAccount: e.target.checked })}
                 />
-                Create Mobile & Portal Login Account with 4-Digit PIN
+                Create Mobile & Portal Login Account with PIN (4–6 digits)
               </label>
 
               {form.createLoginAccount && (
@@ -526,14 +526,14 @@ export const TeachersPage: React.FC = () => {
                   </div>
                   <div>
                     <label className="mb-1 block text-xs font-medium text-slate-600">
-                      4-Digit Login PIN
+                      Login PIN (4–6 Digits)
                     </label>
                     <Input
                       type="password"
-                      maxLength={4}
+                      maxLength={6}
                       value={form.loginPin}
                       onChange={(e) =>
-                        setForm({ ...form, loginPin: e.target.value.replace(/\D/g, '').slice(0, 4) })
+                        setForm({ ...form, loginPin: e.target.value.replace(/\D/g, '').slice(0, 6) })
                       }
                       required
                     />
@@ -558,7 +558,7 @@ export const TeachersPage: React.FC = () => {
           <Card className="w-full max-w-sm p-6">
             <div className="mb-4 flex items-center justify-between">
               <h3 className="text-base font-semibold text-slate-900">
-                Set 4-Digit PIN — {pinTeacher.fullName}
+                Set PIN (4–6 Digits) — {pinTeacher.fullName}
               </h3>
               <button onClick={() => setPinTeacher(null)} className="text-slate-400">
                 <X className="h-5 w-5" />
@@ -566,12 +566,12 @@ export const TeachersPage: React.FC = () => {
             </div>
             <form onSubmit={handleSavePin} className="space-y-3">
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-600">New 4-Digit PIN</label>
+                <label className="mb-1 block text-xs font-medium text-slate-600">New PIN (4–6 Digits)</label>
                 <Input
                   type="password"
-                  maxLength={4}
+                  maxLength={6}
                   value={pinValue}
-                  onChange={(e) => setPinValue(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                  onChange={(e) => setPinValue(e.target.value.replace(/\D/g, '').slice(0, 6))}
                   className="text-center font-mono tracking-[0.4em]"
                   required
                 />
@@ -580,7 +580,7 @@ export const TeachersPage: React.FC = () => {
                 <Button type="button" variant="outline" onClick={() => setPinTeacher(null)}>
                   Cancel
                 </Button>
-                <Button type="submit" disabled={pinValue.length !== 4}>
+                <Button type="submit" disabled={pinValue.length < 4 || pinValue.length > 6}>
                   Save PIN
                 </Button>
               </div>

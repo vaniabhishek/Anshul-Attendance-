@@ -23,7 +23,7 @@ export const DashboardPage: React.FC = () => {
         <div>
           <h2 className="text-2xl font-bold text-slate-900">Welcome, {user?.fullName}</h2>
           <p className="text-sm text-slate-500">
-            Anshul CheckIn — PIN Auth{idleTimeoutSeconds > 0 ? `, ${idleTimeoutSeconds}s Inactivity Lock,` : ''} and Dynamic RBAC active.
+            Anshul - CheckIn App — PIN Auth{idleTimeoutSeconds > 0 ? `, ${idleTimeoutSeconds}s Inactivity Lock,` : ''} and Dynamic RBAC active.
           </p>
         </div>
         <Link

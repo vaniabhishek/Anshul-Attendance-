@@ -72,7 +72,7 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
               className="h-9 w-9 rounded-lg object-cover"
             />
             <div>
-              <p className="text-sm font-semibold text-slate-900 leading-tight">Anshul CheckIn</p>
+              <p className="text-sm font-semibold text-slate-900 leading-tight">Anshul - CheckIn App</p>
               <p className="text-[11px] text-slate-500">Daily Attendance Made Easy</p>
             </div>
           </div>

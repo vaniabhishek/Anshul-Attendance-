@@ -14,8 +14,8 @@ export const PinResetModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
     e.preventDefault();
     setStatus(null);
 
-    if (!/^\d{4}$/.test(newPin)) {
-      setStatus({ type: 'error', text: 'New PIN must be exactly 4 digits.' });
+    if (!/^\d{4,6}$/.test(newPin)) {
+      setStatus({ type: 'error', text: 'New PIN must be 4 to 6 digits.' });
       return;
     }
     if (newPin !== confirmPin) {
@@ -44,7 +44,7 @@ export const PinResetModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
       <Card className="w-full max-w-md p-6">
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-slate-900">Reset 4-Digit PIN</h2>
+          <h2 className="text-lg font-semibold text-slate-900">Reset Security PIN</h2>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-600">
             <X className="h-5 w-5" />
           </button>
@@ -64,22 +64,22 @@ export const PinResetModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
 
         <form onSubmit={handleSubmit} className="space-y-3">
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600">Current 4-Digit PIN</label>
+            <label className="mb-1 block text-xs font-medium text-slate-600">Current PIN (4–6 Digits)</label>
             <Input
               type="password"
-              maxLength={4}
+              maxLength={6}
               value={currentPin}
-              onChange={(e) => setCurrentPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+              onChange={(e) => setCurrentPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
               required
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600">New 4-Digit PIN</label>
+            <label className="mb-1 block text-xs font-medium text-slate-600">New PIN (4–6 Digits)</label>
             <Input
               type="password"
-              maxLength={4}
+              maxLength={6}
               value={newPin}
-              onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+              onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
               required
             />
           </div>
@@ -87,9 +87,9 @@ export const PinResetModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
             <label className="mb-1 block text-xs font-medium text-slate-600">Confirm New PIN</label>
             <Input
               type="password"
-              maxLength={4}
+              maxLength={6}
               value={confirmPin}
-              onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+              onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
               required
             />
           </div>

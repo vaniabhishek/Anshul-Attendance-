@@ -11,7 +11,7 @@ export const PinLoginPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
 
   const handleDigitClick = (digit: string) => {
-    if (pin.length < 4) {
+    if (pin.length < 6) {
       setPin((prev) => prev + digit);
     }
   };
@@ -19,8 +19,8 @@ export const PinLoginPage: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (!/^\d{4}$/.test(pin)) {
-      setError('Please enter a valid 4-digit PIN.');
+    if (!/^\d{4,6}$/.test(pin)) {
+      setError('Please enter a valid 4 to 6-digit PIN.');
       return;
     }
     setLoading(true);
@@ -42,7 +42,7 @@ export const PinLoginPage: React.FC = () => {
             alt="Anshul Vidhya Mandir Bhabra"
             className="mx-auto mb-3 h-16 w-16 rounded-xl object-contain"
           />
-          <h1 className="text-xl font-bold text-slate-900">Anshul CheckIn</h1>
+          <h1 className="text-xl font-bold text-slate-900">Anshul - CheckIn App</h1>
           <p className="mt-0.5 text-xs font-semibold text-amber-600">
             Anshul Vidhya Mandir Bhabra
           </p>
@@ -80,15 +80,15 @@ export const PinLoginPage: React.FC = () => {
 
           <div>
             <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
-              4-Digit PIN
+              Security PIN (4–6 Digits)
             </label>
             <Input
               type="password"
               inputMode="numeric"
-              maxLength={4}
+              maxLength={6}
               value={pin}
-              onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
-              placeholder="••••"
+              onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              placeholder="••••••"
               className="text-center text-lg tracking-[0.5em] font-mono"
               required
             />
