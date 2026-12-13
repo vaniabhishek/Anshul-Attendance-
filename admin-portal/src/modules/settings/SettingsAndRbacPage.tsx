@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { KeyRound, Save, Shield, Trash2, UserPlus, Users } from 'lucide-react';
+import { KeyRound, Save, Shield, Trash2, UserPlus, Users, X } from 'lucide-react';
 import { useAuth } from '@/app/AuthContext';
 import { DataTable } from '@/components/data-table/DataTable';
 import { Badge, Button, Card, Input } from '@/components/ui/primitives';
@@ -52,6 +52,7 @@ export const SettingsAndRbacPage: React.FC<{
   const [newMobile, setNewMobile] = useState('');
   const [newUserRoleId, setNewUserRoleId] = useState('');
   const [newUserPin, setNewUserPin] = useState('');
+  const [userDrawerOpen, setUserDrawerOpen] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
   const loadAll = async () => {
@@ -223,6 +224,7 @@ export const SettingsAndRbacPage: React.FC<{
       setNewEmail('');
       setNewMobile('');
       setNewUserPin('');
+      setUserDrawerOpen(false);
       setMessage('User created and role assigned.');
       await loadAll();
     } catch (err: unknown) {
@@ -666,74 +668,128 @@ export const SettingsAndRbacPage: React.FC<{
       )}
 
       {showUsers && (
-      <Card className="p-6 space-y-5">
-        <div className="flex items-center gap-2">
-          <Users className="h-5 w-5 text-blue-600" />
-          <div>
-            <h3 className="text-base font-semibold text-slate-900">User Management</h3>
-            <p className="text-xs text-slate-500">
-              Create user accounts and assign Roles to control Admin Portal &amp; Mobile App access.
-            </p>
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Users className="h-5 w-5 text-blue-600" />
+            <div>
+              <h3 className="text-base font-semibold text-slate-900">Users Directory</h3>
+              <p className="text-xs text-slate-500">
+                Assign roles, manage PINs, and control Admin Portal &amp; Mobile App access.
+              </p>
+            </div>
           </div>
-        </div>
-
-        <form onSubmit={handleCreateUser} className="grid gap-3 md:grid-cols-6 items-end">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600">Username *</label>
-            <Input
-              placeholder="e.g. teacher1"
-              value={newUsername}
-              onChange={(e) => setNewUsername(e.target.value)}
-              required
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600">Full Name *</label>
-            <Input
-              placeholder="e.g. Arti Sharma"
-              value={newFullName}
-              onChange={(e) => setNewFullName(e.target.value)}
-              required
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600">Mobile</label>
-            <Input
-              placeholder="10-digit mobile"
-              value={newMobile}
-              onChange={(e) => setNewMobile(e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600">Role *</label>
-            <select
-              value={newUserRoleId}
-              onChange={(e) => setNewUserRoleId(e.target.value)}
-              className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-sm"
-              required
-            >
-              {roles.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600">PIN (4–6 digits) *</label>
-            <Input
-              placeholder="e.g. 0000"
-              value={newUserPin}
-              onChange={(e) => setNewUserPin(e.target.value)}
-              pattern="\d{4,6}"
-              required
-            />
-          </div>
-          <Button type="submit">
+          <Button size="sm" onClick={() => setUserDrawerOpen(true)}>
             <UserPlus className="h-4 w-4" />
             Add User
           </Button>
-        </form>
+        </div>
+
+        {userDrawerOpen && (
+          <div className="fixed inset-0 z-50 flex">
+            <div
+              className="fixed inset-0 bg-slate-900/40"
+              onClick={() => setUserDrawerOpen(false)}
+            />
+            <div className="relative z-10 flex h-full w-full max-w-md flex-col bg-white shadow-2xl">
+              <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+                <div>
+                  <h3 className="text-base font-semibold text-slate-900">Add New User</h3>
+                  <p className="text-xs text-slate-500">
+                    Create an account and assign its Role &amp; 4–6 digit PIN.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setUserDrawerOpen(false)}
+                  className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+              <form
+                onSubmit={handleCreateUser}
+                className="flex-1 space-y-4 overflow-y-auto p-5"
+              >
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600">
+                    Username *
+                  </label>
+                  <Input
+                    placeholder="e.g. teacher1"
+                    value={newUsername}
+                    onChange={(e) => setNewUsername(e.target.value)}
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600">
+                    Full Name *
+                  </label>
+                  <Input
+                    placeholder="e.g. Arti Sharma"
+                    value={newFullName}
+                    onChange={(e) => setNewFullName(e.target.value)}
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600">
+                    Mobile
+                  </label>
+                  <Input
+                    placeholder="10-digit mobile"
+                    value={newMobile}
+                    onChange={(e) => setNewMobile(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600">
+                    Assign Role *
+                  </label>
+                  <select
+                    value={newUserRoleId}
+                    onChange={(e) => setNewUserRoleId(e.target.value)}
+                    className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                    required
+                  >
+                    {roles.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600">
+                    PIN (4–6 digits) *
+                  </label>
+                  <Input
+                    placeholder="e.g. 0000"
+                    value={newUserPin}
+                    onChange={(e) => setNewUserPin(e.target.value)}
+                    pattern="\d{4,6}"
+                    required
+                  />
+                </div>
+                <div className="flex gap-2 pt-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="flex-1"
+                    onClick={() => setUserDrawerOpen(false)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button type="submit" className="flex-1">
+                    <UserPlus className="h-4 w-4" />
+                    Create User
+                  </Button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
 
         <DataTable
           rows={users}
@@ -817,7 +873,7 @@ export const SettingsAndRbacPage: React.FC<{
             },
           ]}
         />
-      </Card>
+      </div>
       )}
 
       {showSettings && settingsTab === 'email' && (

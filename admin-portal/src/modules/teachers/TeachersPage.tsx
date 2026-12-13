@@ -5,7 +5,6 @@ import {
   FileText,
   KeyRound,
   Plus,
-  Search,
   Users,
   X,
 } from 'lucide-react';
@@ -205,42 +204,24 @@ export const TeachersPage: React.FC = () => {
 
       {tab === 'directory' && (
         <>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <Card className="p-4">
-              <div className="text-xs font-semibold uppercase text-slate-500">Total Teachers</div>
-              <p className="mt-2 text-2xl font-bold text-slate-900">{summary.total}</p>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <Card className="px-4 py-2.5 flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase text-slate-500">Total Teachers</span>
+              <span className="text-lg font-bold text-slate-900">{summary.total}</span>
             </Card>
-            <Card className="p-4">
-              <div className="text-xs font-semibold uppercase text-slate-500">Active</div>
-              <p className="mt-2 text-2xl font-bold text-emerald-700">{summary.activeCount}</p>
+            <Card className="px-4 py-2.5 flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase text-slate-500">Active</span>
+              <span className="text-lg font-bold text-emerald-700">{summary.activeCount}</span>
             </Card>
-            <Card className="p-4">
-              <div className="text-xs font-semibold uppercase text-slate-500">
-                Mobile PIN Configured
-              </div>
-              <p className="mt-2 text-2xl font-bold text-blue-700">{summary.withLoginCount}</p>
+            <Card className="px-4 py-2.5 flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase text-slate-500">Mobile PIN Set</span>
+              <span className="text-lg font-bold text-blue-700">{summary.withLoginCount}</span>
             </Card>
-            <Card className="p-4">
-              <div className="text-xs font-semibold uppercase text-slate-500">Face Enrolled</div>
-              <p className="mt-2 text-2xl font-bold text-indigo-700">{summary.faceEnrolledCount}</p>
+            <Card className="px-4 py-2.5 flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase text-slate-500">Face Enrolled</span>
+              <span className="text-lg font-bold text-indigo-700">{summary.faceEnrolledCount}</span>
             </Card>
           </div>
-
-          <Card className="p-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="relative w-72">
-              <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-              <Input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search teacher name, ID, mobile..."
-                className="pl-9"
-              />
-            </div>
-            <Button onClick={() => setAddOpen(true)}>
-              <Plus className="h-4 w-4" />
-              Add Teacher
-            </Button>
-          </Card>
 
           <DataTable
             rows={teachers.filter((t) => {
@@ -255,6 +236,10 @@ export const TeachersPage: React.FC = () => {
             searchPlaceholder="Search Teacher ID, name, mobile..."
             toolbarLeft={
               <>
+                <Button size="sm" onClick={() => setAddOpen(true)}>
+                  <Plus className="h-3.5 w-3.5" />
+                  Add Teacher
+                </Button>
                 <select
                   value={loginFilter}
                   onChange={(e) => setLoginFilter(e.target.value)}

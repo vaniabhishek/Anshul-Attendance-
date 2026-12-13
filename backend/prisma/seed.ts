@@ -5,6 +5,24 @@ import { MATRIX_PERMISSION_CATALOG } from '../src/modules/rbac/rbac.catalog';
 const prisma = new PrismaClient();
 
 async function main() {
+  const [adminUser, permCount, leavePolicy, schoolProfile] = await Promise.all([
+    prisma.user.findUnique({ where: { username: 'admin' }, select: { id: true } }),
+    prisma.permission.count(),
+    prisma.systemSetting.findUnique({ where: { key: 'attendance.teacher_leave_policy' } }),
+    prisma.schoolProfile.findUnique({ where: { schoolCode: 'SCH-001' }, select: { schoolName: true } }),
+  ]);
+
+  if (
+    adminUser &&
+    permCount === MATRIX_PERMISSION_CATALOG.length &&
+    leavePolicy &&
+    schoolProfile?.schoolName === 'Anshul Vidhya Mandir - AVM Bhabra' &&
+    process.env.FORCE_SEED !== 'true'
+  ) {
+    console.log('Database already seeded. Skipping redundant seed.');
+    return;
+  }
+
   console.log('Seeding RBAC matrix permissions...');
   const catalogKeys = MATRIX_PERMISSION_CATALOG.map((p) => p.key);
   await prisma.permission.deleteMany({

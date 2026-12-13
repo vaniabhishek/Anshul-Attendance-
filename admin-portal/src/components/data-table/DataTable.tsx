@@ -135,13 +135,13 @@ export function DataTable<T>({
   const endIndex = Math.min(safePage * effectivePageSize, sortedRows.length);
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2">
       {(searchable || toolbarLeft) && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2">
           <div className="flex flex-wrap items-center gap-2">{toolbarLeft}</div>
           {searchable && (
-            <div className="relative w-full sm:w-72">
-              <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+            <div className="relative w-full sm:w-64">
+              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
               <input
                 type="text"
                 value={search}
@@ -150,7 +150,7 @@ export function DataTable<T>({
                   setPage(1);
                 }}
                 placeholder={searchPlaceholder}
-                className="h-9 w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 text-sm text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
+                className="h-8 w-full rounded-lg border border-slate-300 bg-white pl-8 pr-2.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
               />
             </div>
           )}
@@ -158,10 +158,10 @@ export function DataTable<T>({
       )}
 
       <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-        <table className="w-full border-collapse text-left text-sm">
-          <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-600">
+        <table className="w-full border-collapse text-left text-xs">
+          <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-600">
             <tr>
-              <th className="w-12 px-4 py-3 text-left select-none">#</th>
+              <th className="w-10 px-3 py-2 text-left select-none">#</th>
               {columns.map((col) => {
                 const isSortable =
                   col.sortable !== false && col.key !== 'actions' && col.key !== 'action';
@@ -170,7 +170,7 @@ export function DataTable<T>({
                   <th
                     key={col.key}
                     onClick={() => handleSort(col)}
-                    className={`px-4 py-3 select-none ${
+                    className={`px-3 py-2 select-none whitespace-nowrap ${
                       isSortable ? 'cursor-pointer hover:bg-slate-100' : ''
                     } ${
                       col.align === 'right'
@@ -208,13 +208,13 @@ export function DataTable<T>({
             ) : (
               pagedRows.map((row, rowIdx) => (
                 <tr key={keyExtractor(row)} className="hover:bg-slate-50/80 transition-colors">
-                  <td className="px-4 py-3 text-xs font-medium text-slate-500">
+                  <td className="px-3 py-2 text-xs font-medium text-slate-500">
                     {(pageSize <= 0 ? 0 : (safePage - 1) * effectivePageSize) + rowIdx + 1}
                   </td>
                   {columns.map((col) => (
                     <td
                       key={col.key}
-                      className={`px-4 py-3 text-slate-700 ${
+                      className={`px-3 py-2 text-slate-700 ${
                         col.align === 'right'
                           ? 'text-right'
                           : col.align === 'center'
@@ -231,11 +231,11 @@ export function DataTable<T>({
           </tbody>
           <tfoot className="border-t-2 border-slate-200 bg-slate-50/90 font-semibold text-slate-800">
             <tr>
-              <td className="px-4 py-2.5 text-xs text-slate-500">#</td>
+              <td className="px-3 py-2 text-xs text-slate-500">#</td>
               {columns.map((col, idx) => (
                 <td
                   key={col.key}
-                  className={`px-4 py-2.5 text-xs ${
+                  className={`px-3 py-2 text-xs ${
                     col.align === 'right'
                       ? 'text-right'
                       : col.align === 'center'

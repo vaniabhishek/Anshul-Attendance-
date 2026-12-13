@@ -7,7 +7,6 @@ import {
   FileText,
   GraduationCap,
   Plus,
-  Search,
   Upload,
   UserCheck,
   UserX,
@@ -40,7 +39,7 @@ export const StudentsPage: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState('');
   const [faceFilter, setFaceFilter] = useState('');
   const [enrollStudent, setEnrollStudent] = useState<StudentItem | null>(null);
-  const [search, setSearch] = useState('');
+  const [showImportBar, setShowImportBar] = useState(false);
 
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [importFile, setImportFile] = useState<File | null>(null);
@@ -88,7 +87,6 @@ export const StudentsPage: React.FC = () => {
         sectionId: sectionId || undefined,
         status: statusFilter || undefined,
         faceEnrollmentStatus: faceFilter || undefined,
-        search: search || undefined,
         pageSize: '2000',
       });
       setData(res);
@@ -98,7 +96,7 @@ export const StudentsPage: React.FC = () => {
         text: err instanceof Error ? err.message : 'Unable to load students',
       });
     }
-  }, [academicYearId, classId, sectionId, statusFilter, faceFilter, search]);
+  }, [academicYearId, classId, sectionId, statusFilter, faceFilter]);
 
   useEffect(() => {
     loadMasters();
@@ -241,7 +239,6 @@ export const StudentsPage: React.FC = () => {
                 sectionId,
                 status: statusFilter,
                 faceEnrollmentStatus: faceFilter,
-                search,
               })
             }
           >
@@ -258,7 +255,6 @@ export const StudentsPage: React.FC = () => {
                 sectionId,
                 status: statusFilter,
                 faceEnrollmentStatus: faceFilter,
-                search,
               })
             }
           >
@@ -275,7 +271,6 @@ export const StudentsPage: React.FC = () => {
                 sectionId,
                 status: statusFilter,
                 faceEnrollmentStatus: faceFilter,
-                search,
               })
             }
           >
@@ -301,143 +296,125 @@ export const StudentsPage: React.FC = () => {
         </div>
       )}
 
-      {/* Summary KPIs */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card className="p-4">
-          <div className="flex items-center justify-between text-xs font-semibold uppercase text-slate-500">
-            <span>Total Filtered Students</span>
-            <GraduationCap className="h-4 w-4 text-blue-600" />
-          </div>
-          <p className="mt-2 text-2xl font-bold text-slate-900">{data?.summary.total ?? 0}</p>
+      {/* Compact Summary KPIs */}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Card className="px-4 py-2.5 flex items-center justify-between">
+          <span className="text-xs font-semibold uppercase text-slate-500">Total Students</span>
+          <span className="text-lg font-bold text-slate-900">{data?.summary.total ?? 0}</span>
         </Card>
-        <Card className="p-4">
-          <div className="flex items-center justify-between text-xs font-semibold uppercase text-slate-500">
-            <span>Active Students</span>
-            <UserCheck className="h-4 w-4 text-emerald-600" />
-          </div>
-          <p className="mt-2 text-2xl font-bold text-slate-900">{data?.summary.activeCount ?? 0}</p>
+        <Card className="px-4 py-2.5 flex items-center justify-between">
+          <span className="text-xs font-semibold uppercase text-slate-500">Active</span>
+          <span className="text-lg font-bold text-emerald-700">{data?.summary.activeCount ?? 0}</span>
         </Card>
-        <Card className="p-4">
-          <div className="flex items-center justify-between text-xs font-semibold uppercase text-slate-500">
-            <span>Face Enrolled</span>
-            <UserCheck className="h-4 w-4 text-indigo-600" />
-          </div>
-          <p className="mt-2 text-2xl font-bold text-slate-900">{data?.summary.enrolledCount ?? 0}</p>
+        <Card className="px-4 py-2.5 flex items-center justify-between">
+          <span className="text-xs font-semibold uppercase text-slate-500">Face Enrolled</span>
+          <span className="text-lg font-bold text-indigo-700">{data?.summary.enrolledCount ?? 0}</span>
         </Card>
-        <Card className="p-4">
-          <div className="flex items-center justify-between text-xs font-semibold uppercase text-slate-500">
-            <span>Pending Face Enrollment</span>
-            <UserX className="h-4 w-4 text-amber-600" />
-          </div>
-          <p className="mt-2 text-2xl font-bold text-slate-900">
+        <Card className="px-4 py-2.5 flex items-center justify-between">
+          <span className="text-xs font-semibold uppercase text-slate-500">Pending Face</span>
+          <span className="text-lg font-bold text-amber-700">
             {data?.summary.pendingFaceCount ?? 0}
-          </p>
+          </span>
         </Card>
       </div>
 
-      {/* Filters & Import */}
-      <Card className="p-4 space-y-3">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
-          <div className="relative lg:col-span-2">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search name, admission no, roll, mobile..."
-              className="pl-9"
-            />
-          </div>
-          <select
-            value={academicYearId}
-            onChange={(e) => {
-              setAcademicYearId(e.target.value);
-              setClassId('');
-              setSectionId('');
-            }}
-            className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"
-          >
-            <option value="">All Academic Years</option>
-            {years.map((y) => (
-              <option key={y.id} value={y.id}>
-                {y.name}
-              </option>
-            ))}
-          </select>
-          <select
-            value={classId}
-            onChange={(e) => {
-              setClassId(e.target.value);
-              setSectionId('');
-            }}
-            className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"
-          >
-            <option value="">All Classes</option>
-            {classes.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-          <select
-            value={sectionId}
-            onChange={(e) => setSectionId(e.target.value)}
-            className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"
-          >
-            <option value="">All Sections</option>
-            {sections.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.classMaster?.name} - {s.name}
-              </option>
-            ))}
-          </select>
-          <select
-            value={faceFilter}
-            onChange={(e) => setFaceFilter(e.target.value)}
-            className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"
-          >
-            <option value="">All Face Statuses</option>
-            <option value="ENROLLED">Enrolled</option>
-            <option value="NOT_ENROLLED">Not Enrolled</option>
-            <option value="PENDING">Pending</option>
-            <option value="NEEDS_REENROLL">Needs Re-Enroll</option>
-          </select>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-medium text-slate-500">Status Filter:</span>
-            {(['', 'ACTIVE', 'INACTIVE'] as const).map((st) => (
-              <Button
-                key={st || 'ALL'}
-                size="sm"
-                variant={statusFilter === st ? 'primary' : 'outline'}
-                onClick={() => setStatusFilter(st)}
-              >
-                {st || 'All'}
-              </Button>
-            ))}
-          </div>
-
+      {showImportBar && (
+        <Card className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 bg-slate-50">
           <div className="flex flex-wrap items-center gap-2">
             <input
               type="file"
               accept=".xlsx,.csv"
               onChange={(e) => setImportFile(e.target.files?.[0] ?? null)}
-              className="text-xs text-slate-600 file:mr-2 file:rounded-lg file:border file:border-slate-300 file:bg-slate-50 file:px-3 file:py-1.5 file:text-xs"
+              className="text-xs text-slate-600 file:mr-2 file:rounded-lg file:border file:border-slate-300 file:bg-white file:px-3 file:py-1 file:text-xs"
             />
             <Button size="sm" disabled={!importFile || importing} onClick={handleImport}>
               <Upload className="h-3.5 w-3.5" />
-              {importing ? 'Importing...' : 'Import Students'}
+              {importing ? 'Importing...' : 'Upload & Import'}
             </Button>
           </div>
-        </div>
-      </Card>
+          <Button size="sm" variant="outline" onClick={() => setShowImportBar(false)}>
+            Close
+          </Button>
+        </Card>
+      )}
 
-      {/* Data Table with Mandatory Bottom Totals & Subtotals */}
+      {/* Data Table with Filters in Toolbar & Mandatory Bottom Totals */}
       <DataTable
         rows={rows}
         keyExtractor={(s) => s.id}
         totalLabel="Total Displayed"
+        searchPlaceholder="Search admission #, name, roll..."
+        toolbarLeft={
+          <>
+            <select
+              value={academicYearId}
+              onChange={(e) => {
+                setAcademicYearId(e.target.value);
+                setClassId('');
+                setSectionId('');
+              }}
+              className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-700"
+            >
+              <option value="">All Years</option>
+              {years.map((y) => (
+                <option key={y.id} value={y.id}>
+                  {y.name}
+                </option>
+              ))}
+            </select>
+            <select
+              value={classId}
+              onChange={(e) => {
+                setClassId(e.target.value);
+                setSectionId('');
+              }}
+              className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-700"
+            >
+              <option value="">All Classes</option>
+              {classes.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+            <select
+              value={sectionId}
+              onChange={(e) => setSectionId(e.target.value)}
+              className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-700"
+            >
+              <option value="">All Sections</option>
+              {sections.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.classMaster?.name} - {s.name}
+                </option>
+              ))}
+            </select>
+            <select
+              value={faceFilter}
+              onChange={(e) => setFaceFilter(e.target.value)}
+              className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-700"
+            >
+              <option value="">All Face Status</option>
+              <option value="ENROLLED">Enrolled</option>
+              <option value="NOT_ENROLLED">Not Enrolled</option>
+              <option value="PENDING">Pending</option>
+              <option value="NEEDS_REENROLL">Needs Re-Enroll</option>
+            </select>
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-700"
+            >
+              <option value="">All Status</option>
+              <option value="ACTIVE">ACTIVE</option>
+              <option value="INACTIVE">INACTIVE</option>
+            </select>
+            <Button size="sm" variant="outline" onClick={() => setShowImportBar((v) => !v)}>
+              <Upload className="h-3.5 w-3.5" />
+              Import
+            </Button>
+          </>
+        }
         columns={[
           {
             key: 'adm',
