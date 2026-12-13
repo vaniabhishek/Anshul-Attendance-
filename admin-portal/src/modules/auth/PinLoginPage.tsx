@@ -133,7 +133,11 @@ export const PinLoginPage: React.FC = () => {
             </Button>
           </div>
 
-          <Button type="submit" className="w-full h-11" disabled={loading || pin.length !== 6}>
+          <Button
+            type="submit"
+            className="w-full h-11"
+            disabled={loading || pin.length < 4 || pin.length > 6}
+          >
             <Lock className="h-4 w-4" />
             {loading ? 'Verifying PIN...' : 'Unlock Portal'}
           </Button>
