@@ -18,11 +18,13 @@ export async function createConfiguredApp(): Promise<{
   app.use(helmet());
   const origins = process.env.CORS_ORIGIN
     ?.split(',')
-    .map((o) => o.trim())
+    .map((o) => o.trim().replace(/\/+$/, ''))
     .filter(Boolean);
 
+  const allowAllOrigins = !origins || origins.length === 0 || origins.includes('*');
+
   app.enableCors({
-    origin: origins && origins.length > 0 ? origins : true,
+    origin: allowAllOrigins ? true : origins,
     credentials: true,
   });
 
