@@ -106,17 +106,49 @@ export const StudentsPage: React.FC = () => {
     loadStudents();
   }, [loadStudents]);
 
+  const incrementCode = (codes: string[], defaultPrefix = '', defaultPad = 1): string => {
+    let bestNum = 0;
+    let bestPrefix = defaultPrefix;
+    let bestPad = defaultPad;
+    for (const raw of codes) {
+      const code = (raw ?? '').trim();
+      const match = code.match(/^(.*?)(\d+)$/);
+      if (!match) continue;
+      const num = parseInt(match[2], 10);
+      if (num >= bestNum) {
+        bestNum = num;
+        bestPrefix = match[1];
+        bestPad = match[2].length;
+      }
+    }
+    return `${bestPrefix}${String(bestNum + 1).padStart(bestPad, '0')}`;
+  };
+
+  const getNextRollForSection = (clsId: string, secId: string): string => {
+    const all = data?.items ?? [];
+    const scoped = all.filter(
+      (s) => (!clsId || s.classId === clsId) && (!secId || s.sectionId === secId),
+    );
+    return incrementCode(scoped.map((s) => s.rollNumber), '', 1);
+  };
+
   const openCreateModal = () => {
     setEditing(null);
     const curYear = years.find((y) => y.isCurrent)?.id ?? years[0]?.id ?? '';
+    const nextClassId = classId || classes[0]?.id || '';
+    const nextSectionId = sectionId || sections[0]?.id || '';
+    const all = data?.items ?? [];
+    const nextAdmission = incrementCode(all.map((s) => s.admissionNumber), 'ADM-', 3);
+    const nextRoll = getNextRollForSection(nextClassId, nextSectionId);
+
     setForm({
-      admissionNumber: '',
-      rollNumber: '',
+      admissionNumber: nextAdmission,
+      rollNumber: nextRoll,
       fullName: '',
       dateOfBirth: '2016-01-01',
       academicYearId: academicYearId || curYear,
-      classId: classId || classes[0]?.id || '',
-      sectionId: sectionId || sections[0]?.id || '',
+      classId: nextClassId,
+      sectionId: nextSectionId,
       guardianName: '',
       guardianMobile: '',
       guardianEmail: '',

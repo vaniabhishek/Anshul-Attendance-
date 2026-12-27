@@ -71,10 +71,46 @@ class _StudentRegistrationScreenState extends State<StudentRegistrationScreen> {
       setState(() {
         _existingStudents = items;
         _loadingStudents = false;
+        if (_admissionController.text.isEmpty) {
+          _admissionController.text = _nextCode(
+            items.map((e) => (e['admissionNumber'] ?? '').toString()),
+            defaultPrefix: 'ADM-',
+            defaultPad: 3,
+          );
+        }
+        if (_rollController.text.isEmpty) {
+          _rollController.text = _nextCode(
+            items.map((e) => (e['rollNumber'] ?? '').toString()),
+            defaultPrefix: '',
+            defaultPad: 1,
+          );
+        }
       });
     } catch (_) {
       if (mounted) setState(() => _loadingStudents = false);
     }
+  }
+
+  String _nextCode(
+    Iterable<String> codes, {
+    String defaultPrefix = '',
+    int defaultPad = 1,
+  }) {
+    var bestNum = 0;
+    var bestPrefix = defaultPrefix;
+    var bestPad = defaultPad;
+    final regex = RegExp(r'^(.*?)(\d+)$');
+    for (final raw in codes) {
+      final match = regex.firstMatch(raw.trim());
+      if (match == null) continue;
+      final num = int.tryParse(match.group(2)!) ?? 0;
+      if (num >= bestNum) {
+        bestNum = num;
+        bestPrefix = match.group(1)!;
+        bestPad = match.group(2)!.length;
+      }
+    }
+    return '$bestPrefix${(bestNum + 1).toString().padLeft(bestPad, '0')}';
   }
 
   Future<void> _loadYears() async {
