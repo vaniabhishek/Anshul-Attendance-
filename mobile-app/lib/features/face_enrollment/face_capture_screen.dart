@@ -318,6 +318,47 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen> {
                           ? 'Scanning...'
                           : 'Start 6-Pose Enrollment'),
                 ),
+                if (_isCapturing && !_isSubmitting) ...[
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      if (_cameraController == null || _isSubmitting) return;
+                      try {
+                        if (_cameraController!.value.isStreamingImages) {
+                          await _cameraController!.stopImageStream();
+                        }
+                        final xfile = await _cameraController!.takePicture();
+                        final bytes = await xfile.readAsBytes();
+                        final decoded = img.decodeImage(bytes);
+                        if (decoded != null) {
+                          final cropSize = decoded.width < decoded.height
+                              ? decoded.width
+                              : decoded.height;
+                          final cropped = img.copyCrop(
+                            decoded,
+                            x: (decoded.width - cropSize) ~/ 2,
+                            y: (decoded.height - cropSize) ~/ 2,
+                            width: cropSize,
+                            height: cropSize,
+                          );
+                          final emb = _mlService.extractEmbedding(cropped);
+                          if (emb != null) _capturedEmbeddings.add(emb);
+                        }
+                        setState(() => _isCapturing = false);
+                        await _submitEnrollment();
+                      } catch (e) {
+                        if (mounted) {
+                          setState(() {
+                            _isCapturing = false;
+                            _statusMessage = 'Quick capture failed: $e';
+                          });
+                        }
+                      }
+                    },
+                    icon: const Icon(Icons.camera_alt_outlined),
+                    label: const Text('Quick Capture Now (1-Shot Fallback)'),
+                  ),
+                ],
               ],
             ),
           ),

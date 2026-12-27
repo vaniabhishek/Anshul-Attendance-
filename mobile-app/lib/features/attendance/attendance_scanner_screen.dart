@@ -1,6 +1,5 @@
 import 'dart:io';
 import 'package:camera/camera.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'package:image/image.dart' as img;
@@ -136,40 +135,23 @@ class _AttendanceScannerScreenState extends State<AttendanceScannerScreen> {
   }
 
   Future<void> _processFrame(CameraImage image) async {
-    if (_isProcessing || _showingPopup || _enrolledVectors.isEmpty) return;
+    if (_isProcessing || _showingPopup) return;
+    if (_enrolledVectors.isEmpty) {
+      if (mounted && _hudMessage != 'No enrolled faces synced. Enroll faces first & tap Sync.') {
+        setState(() => _hudMessage = 'No enrolled faces synced. Enroll faces first & tap Sync.');
+      }
+      return;
+    }
     _isProcessing = true;
     try {
       final sensorOrientation = _cameras.isNotEmpty
           ? _cameras[_cameraIndex].sensorOrientation
           : 0;
-      final rotation = InputImageRotationValue.fromRawValue(sensorOrientation) ??
-          InputImageRotation.rotation0deg;
-
-      final Uint8List bytes;
-      if (image.planes.length == 1) {
-        bytes = image.planes[0].bytes;
-      } else {
-        final allBytes = WriteBuffer();
-        for (final plane in image.planes) {
-          allBytes.putUint8List(plane.bytes);
-        }
-        bytes = allBytes.done().buffer.asUint8List();
-      }
-      final format = Platform.isIOS
-          ? InputImageFormat.bgra8888
-          : InputImageFormat.nv21;
-
-      final inputImage = InputImage.fromBytes(
-        bytes: bytes,
-        metadata: InputImageMetadata(
-          size: Size(image.width.toDouble(), image.height.toDouble()),
-          rotation: rotation,
-          format: format,
-          bytesPerRow: image.planes[0].bytesPerRow,
-        ),
+      final faces = await CameraImageConverter.detectFaces(
+        _faceDetector,
+        image,
+        sensorOrientation,
       );
-
-      final faces = await _faceDetector.processImage(inputImage);
       if (faces.length != 1) return;
 
       final rgb = CameraImageConverter.toRgbImage(

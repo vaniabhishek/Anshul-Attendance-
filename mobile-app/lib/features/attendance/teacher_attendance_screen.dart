@@ -22,6 +22,7 @@ class _TeacherAttendanceScreenState extends State<TeacherAttendanceScreen> {
   Map<String, dynamic>? _clockData;
   List<dynamic> _teacherRows = [];
   final Set<String> _selectedTeacherIds = {};
+  DateTime _selectedDate = DateTime.now();
   String _searchQuery = '';
   String _teacherIdInput = '';
   bool _loadingList = true;
@@ -48,12 +49,31 @@ class _TeacherAttendanceScreenState extends State<TeacherAttendanceScreen> {
     super.dispose();
   }
 
+  String get _selectedDateIso =>
+      '${_selectedDate.year}-${_selectedDate.month.toString().padLeft(2, '0')}-${_selectedDate.day.toString().padLeft(2, '0')}';
+
+  Future<void> _pickAttendanceDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _selectedDate,
+      firstDate: DateTime(2024),
+      lastDate: DateTime(2030),
+    );
+    if (picked == null) return;
+    setState(() {
+      _selectedDate = picked;
+      _loadingList = true;
+      _selectedTeacherIds.clear();
+    });
+    await _loadTeachers();
+  }
+
   Future<void> _loadTeachers() async {
     final localDb = LocalDbService();
     try {
-      final today = DateTime.now().toIso8601String().split('T').first;
       final resp = await http.get(
-        Uri.parse('${AppConfig.apiBaseUrl}/teachers/attendance?date=$today'),
+        Uri.parse(
+            '${AppConfig.apiBaseUrl}/teachers/attendance?date=$_selectedDateIso'),
         headers: _headers,
       );
       if (resp.statusCode >= 200 && resp.statusCode < 300) {
@@ -91,32 +111,61 @@ class _TeacherAttendanceScreenState extends State<TeacherAttendanceScreen> {
     }).toList();
   }
 
-  Future<void> _markTeachersBulk(List<String> teacherIds, String status) async {
+  Future<void> _markTeachersBulk(
+    List<String> teacherIds,
+    String status, {
+    String? remarks,
+  }) async {
     if (teacherIds.isEmpty) return;
+    final alreadyMarked = <String>{};
+    for (final row in _teacherRows) {
+      final tid = row['teacher']?['id']?.toString();
+      if (tid != null && row['attendance'] != null) {
+        alreadyMarked.add(tid);
+      }
+    }
+    final eligibleIds =
+        teacherIds.where((id) => !alreadyMarked.contains(id)).toList();
+    if (eligibleIds.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Attendance already marked for ${AppDateTimeFormat.formatDateDDMMYY(_selectedDateIso)}. Multiple attendance on the same day is not allowed.',
+            ),
+          ),
+        );
+      }
+      return;
+    }
+
     setState(() => _submitting = true);
     try {
-      final today = DateTime.now().toIso8601String().split('T').first;
       final nowIso = DateTime.now().toIso8601String();
       final resp = await http.post(
         Uri.parse('${AppConfig.apiBaseUrl}/teachers/attendance'),
         headers: _headers,
         body: jsonEncode({
-          'attendanceDate': today,
-          'records': teacherIds
+          'attendanceDate': _selectedDateIso,
+          'records': eligibleIds
               .map((id) => {
                     'teacherId': id,
                     'status': status,
                     if (status == 'PRESENT') 'checkInTime': nowIso,
+                    if (remarks != null) 'remarks': remarks,
                   })
               .toList(),
         }),
       );
       if (resp.statusCode >= 200 && resp.statusCode < 300) {
+        final skipped = teacherIds.length - eligibleIds.length;
         await _loadTeachers();
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Marked ${teacherIds.length} teachers as $status')),
-          );
+          final label = remarks != null ? '$status ($remarks)' : status;
+          final msg = skipped > 0
+              ? 'Marked ${eligibleIds.length} teacher(s) as $label on ${AppDateTimeFormat.formatDateDDMMYY(_selectedDateIso)} ($skipped already marked skipped).'
+              : 'Marked ${eligibleIds.length} teacher(s) as $label on ${AppDateTimeFormat.formatDateDDMMYY(_selectedDateIso)}.';
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
         }
       }
     } finally {
@@ -284,6 +333,44 @@ class _TeacherAttendanceScreenState extends State<TeacherAttendanceScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              child: Row(
+                children: [
+                  const Icon(Icons.calendar_today,
+                      color: AppTheme.royalBlue, size: 20),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Attendance Date',
+                          style: TextStyle(
+                              fontSize: 11, color: Color(0xFF64748B)),
+                        ),
+                        Text(
+                          AppDateTimeFormat.formatDateDDMMYY(_selectedDateIso),
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.royalBlue,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _pickAttendanceDate,
+                    icon: const Icon(Icons.edit_calendar, size: 16),
+                    label: const Text('Select Date'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -592,6 +679,11 @@ class _TeacherAttendanceScreenState extends State<TeacherAttendanceScreen> {
                           color: const Color(0xFFEA580C),
                         ),
                         _StatusBadgePill(
+                          label: 'Half-Day',
+                          count: _teacherRows.where((r) => r['attendance']?['status'] == 'HALF_DAY').length,
+                          color: const Color(0xFFCA8A04),
+                        ),
+                        _StatusBadgePill(
                           label: 'Leave',
                           count: _teacherRows.where((r) => r['attendance']?['status'] == 'LEAVE').length,
                           color: const Color(0xFFDC2626),
@@ -713,7 +805,12 @@ class _TeacherAttendanceScreenState extends State<TeacherAttendanceScreen> {
                         final att = row['attendance'] as Map<String, dynamic>?;
                         final tid = t['id'] as String;
                         final status = (att?['status'] ?? 'PENDING').toString();
+                        final remarks = att?['remarks']?.toString();
+                        final isAlreadyMarked = att != null;
                         final checked = _selectedTeacherIds.contains(tid);
+                        final statusText = remarks != null && remarks.isNotEmpty
+                            ? '$status ($remarks)'
+                            : status;
                         return ListTile(
                           contentPadding: EdgeInsets.zero,
                           leading: Checkbox(
@@ -732,29 +829,44 @@ class _TeacherAttendanceScreenState extends State<TeacherAttendanceScreen> {
                             t['fullName'] as String,
                             style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
                           ),
-                          subtitle: Text('${t['teacherCode']} • $status'),
+                          subtitle: Text('${t['teacherCode']} • $statusText'),
                           onTap: () => _lookupTeacher(t['teacherCode'] as String),
                           trailing: Wrap(
                             spacing: 4,
                             children: [
-                              ('PRESENT', 'P', const Color(0xFF15803D)),
-                              ('ABSENT', 'A', const Color(0xFFEA580C)),
-                              ('LEAVE', 'L', const Color(0xFFDC2626)),
+                              ('PRESENT', 'P', const Color(0xFF15803D), null),
+                              ('ABSENT', 'A', const Color(0xFFEA580C), null),
+                              ('LEAVE', 'L', const Color(0xFFDC2626), null),
+                              ('HALF_DAY', '1st H', const Color(0xFFCA8A04), 'First Half'),
+                              ('HALF_DAY', '2nd H', const Color(0xFFB45309), 'Second Half'),
                             ].map((cfg) {
-                              final selected = status == cfg.$1;
+                              final selected = status == cfg.$1 &&
+                                  (cfg.$4 == null || remarks == cfg.$4);
                               return ChoiceChip(
                                 label: Text(
                                   cfg.$2,
                                   style: TextStyle(
                                     color: selected ? Colors.white : cfg.$3,
                                     fontWeight: FontWeight.bold,
-                                    fontSize: 11,
+                                    fontSize: 10,
                                   ),
                                 ),
                                 selectedColor: cfg.$3,
                                 backgroundColor: cfg.$3.withValues(alpha: 0.1),
                                 selected: selected,
-                                onSelected: (_) => _markTeachersBulk([tid], cfg.$1),
+                                onSelected: (_) {
+                                  if (isAlreadyMarked) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          '${t['fullName']} is already marked ($statusText) for ${AppDateTimeFormat.formatDateDDMMYY(_selectedDateIso)}. Duplicate attendance is not allowed.',
+                                        ),
+                                      ),
+                                    );
+                                    return;
+                                  }
+                                  _markTeachersBulk([tid], cfg.$1, remarks: cfg.$4);
+                                },
                               );
                             }).toList(),
                           ),
