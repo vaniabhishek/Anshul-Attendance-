@@ -22,17 +22,19 @@ class BiometricEnrollmentService {
   }) async {
     final segment = subjectType == 'STUDENT' ? 'students' : 'teachers';
     final uri = Uri.parse('${AppConfig.apiBaseUrl}/biometrics/$segment/$subjectId/enroll');
-    final resp = await http.post(
-      uri,
-      headers: _headers,
-      body: jsonEncode({
-        'embeddingVector': embeddingVector,
-        'consentGiven': consentGiven,
-        'captureDevice': captureDevice,
-        'livenessVerified': true,
-        'posesCaptured': posesCaptured,
-      }),
-    );
+    final resp = await http
+        .post(
+          uri,
+          headers: _headers,
+          body: jsonEncode({
+            'embeddingVector': embeddingVector,
+            'consentGiven': consentGiven,
+            'captureDevice': captureDevice,
+            'livenessVerified': true,
+            'posesCaptured': posesCaptured,
+          }),
+        )
+        .timeout(const Duration(seconds: 45));
     if (resp.statusCode >= 200 && resp.statusCode < 300) {
       return jsonDecode(resp.body) as Map<String, dynamic>;
     }

@@ -36,30 +36,38 @@ class GuidedLivenessService {
   bool evaluateFace(Face face) {
     if (isComplete) return false;
 
-    final leftEye = face.leftEyeOpenProbability ?? 0.5;
-    final rightEye = face.rightEyeOpenProbability ?? 0.5;
+    final leftEye = face.leftEyeOpenProbability;
+    final rightEye = face.rightEyeOpenProbability;
     final smileProb = face.smilingProbability ?? 0.0;
     final yaw = face.headEulerAngleY ?? 0.0;
 
     bool matched = false;
     switch (currentPose) {
       case LivenessPose.closeEyes:
-        matched = leftEye < 0.45 && rightEye < 0.45;
+        if (leftEye == null && rightEye == null) {
+          matched = true;
+        } else {
+          matched = (leftEye ?? 0.5) < 0.48 || (rightEye ?? 0.5) < 0.48;
+        }
         break;
       case LivenessPose.openEyes:
-        matched = leftEye > 0.55 && rightEye > 0.55;
+        if (leftEye == null && rightEye == null) {
+          matched = true;
+        } else {
+          matched = (leftEye ?? 0.5) > 0.52 && (rightEye ?? 0.5) > 0.52;
+        }
         break;
       case LivenessPose.smile:
-        matched = smileProb > 0.45;
+        matched = smileProb > 0.42;
         break;
       case LivenessPose.neutral:
-        matched = smileProb < 0.45 && yaw.abs() < 14.0;
+        matched = smileProb < 0.48 && yaw.abs() < 15.0;
         break;
       case LivenessPose.lookLeft:
-        matched = yaw.abs() > 8.0; // mirrors front/back camera
+        matched = yaw.abs() > 7.5; // mirrors front/back camera
         break;
       case LivenessPose.lookRight:
-        matched = yaw.abs() > 8.0;
+        matched = yaw.abs() > 7.5;
         break;
     }
 

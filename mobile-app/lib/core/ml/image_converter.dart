@@ -1,8 +1,50 @@
+import 'dart:typed_data';
 import 'package:camera/camera.dart';
 import 'package:image/image.dart' as img;
 
-/// Converts NV21 / YUV420 / BGRA8888 CameraImage frames to RGB img.Image.
+/// Converts NV21 / YUV420 / BGRA8888 CameraImage frames to RGB img.Image or NV21 bytes.
 class CameraImageConverter {
+  static Uint8List toNv21Bytes(CameraImage image) {
+    final width = image.width;
+    final height = image.height;
+    if (image.planes.length == 1) {
+      return Uint8List.fromList(image.planes[0].bytes);
+    }
+
+    final yPlane = image.planes[0];
+    final uPlane = image.planes[1];
+    final vPlane = image.planes.length > 2 ? image.planes[2] : image.planes[1];
+
+    final ySize = width * height;
+    final nv21 = Uint8List(ySize + (ySize ~/ 2));
+
+    // Copy Y plane respecting row stride
+    final yRowStride = yPlane.bytesPerRow;
+    for (int row = 0; row < height; row++) {
+      final srcOffset = row * yRowStride;
+      final dstOffset = row * width;
+      nv21.setRange(dstOffset, dstOffset + width, yPlane.bytes, srcOffset);
+    }
+
+    // Interleave V and U for NV21
+    final uvHeight = height >> 1;
+    final uvWidth = width >> 1;
+    final uRowStride = uPlane.bytesPerRow;
+    final vRowStride = vPlane.bytesPerRow;
+    final uPixelStride = uPlane.bytesPerPixel ?? 1;
+    final vPixelStride = vPlane.bytesPerPixel ?? 1;
+
+    int outIdx = ySize;
+    for (int row = 0; row < uvHeight; row++) {
+      for (int col = 0; col < uvWidth; col++) {
+        final vIdx = row * vRowStride + col * vPixelStride;
+        final uIdx = row * uRowStride + col * uPixelStride;
+        nv21[outIdx++] = vIdx < vPlane.bytes.length ? vPlane.bytes[vIdx] : 128;
+        nv21[outIdx++] = uIdx < uPlane.bytes.length ? uPlane.bytes[uIdx] : 128;
+      }
+    }
+    return nv21;
+  }
   static img.Image? toRgbImage(CameraImage image, {int rotationDegrees = 0}) {
     img.Image? converted;
     if (image.format.group == ImageFormatGroup.nv21) {

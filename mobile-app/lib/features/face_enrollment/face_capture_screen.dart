@@ -139,16 +139,9 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen> {
         final rotation = InputImageRotationValue.fromRawValue(sensorOrientation) ??
             InputImageRotation.rotation0deg;
 
-        final Uint8List bytes;
-        if (image.planes.length == 1) {
-          bytes = image.planes[0].bytes;
-        } else {
-          final allBytes = WriteBuffer();
-          for (final plane in image.planes) {
-            allBytes.putUint8List(plane.bytes);
-          }
-          bytes = allBytes.done().buffer.asUint8List();
-        }
+        final Uint8List bytes = Platform.isIOS
+            ? image.planes[0].bytes
+            : CameraImageConverter.toNv21Bytes(image);
         final format = Platform.isIOS
             ? InputImageFormat.bgra8888
             : InputImageFormat.nv21;
@@ -171,25 +164,25 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen> {
           return;
         }
 
-        final rgb = CameraImageConverter.toRgbImage(
-          image,
-          rotationDegrees: sensorOrientation,
-        );
-        if (rgb == null) return;
-
         final face = faces.first;
-        final box = face.boundingBox;
 
         if (_liveness.evaluateFace(face)) {
-          final cropped = img.copyCrop(
-            rgb,
-            x: box.left.round().clamp(0, rgb.width - 1),
-            y: box.top.round().clamp(0, rgb.height - 1),
-            width: box.width.round().clamp(1, rgb.width),
-            height: box.height.round().clamp(1, rgb.height),
+          final rgb = CameraImageConverter.toRgbImage(
+            image,
+            rotationDegrees: sensorOrientation,
           );
-          final emb = _mlService.extractEmbedding(cropped);
-          if (emb != null) _capturedEmbeddings.add(emb);
+          if (rgb != null) {
+            final box = face.boundingBox;
+            final cropped = img.copyCrop(
+              rgb,
+              x: box.left.round().clamp(0, rgb.width - 1),
+              y: box.top.round().clamp(0, rgb.height - 1),
+              width: box.width.round().clamp(1, rgb.width),
+              height: box.height.round().clamp(1, rgb.height),
+            );
+            final emb = _mlService.extractEmbedding(cropped);
+            if (emb != null) _capturedEmbeddings.add(emb);
+          }
 
           if (_liveness.isComplete) {
             await _cameraController?.stopImageStream();
@@ -212,7 +205,17 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen> {
   }
 
   Future<void> _submitEnrollment() async {
-    if (_capturedEmbeddings.isEmpty) return;
+    if (_capturedEmbeddings.isEmpty) {
+      if (mounted) {
+        setState(() {
+          _isCapturing = false;
+          _isSubmitting = false;
+          _statusMessage =
+              'Could not extract facial vector (ML model issue). Please retry.';
+        });
+      }
+      return;
+    }
     setState(() {
       _isSubmitting = true;
       _statusMessage = 'Encrypting & saving biometric vector...';
