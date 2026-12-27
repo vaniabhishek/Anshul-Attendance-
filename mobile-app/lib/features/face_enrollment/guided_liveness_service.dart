@@ -2,11 +2,9 @@ import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 
 enum LivenessPose {
   neutral('NEUTRAL', 'Look straight at the camera'),
-  smile('SMILE', 'Give a clear smile'),
-  lookLeft('LOOK_LEFT', 'Turn your head slightly left'),
-  lookRight('LOOK_RIGHT', 'Turn your head slightly right'),
-  closeEyes('CLOSE_EYES', 'Blink / close both eyes gently'),
-  openEyes('OPEN_EYES', 'Open your eyes wide');
+  smile('SMILE', 'Give a slight smile'),
+  turnHead('TURN_HEAD', 'Turn your head slightly left or right'),
+  confirm('CONFIRM', 'Look straight again to finish');
 
   final String code;
   final String instruction;
@@ -36,38 +34,22 @@ class GuidedLivenessService {
   bool evaluateFace(Face face) {
     if (isComplete) return false;
 
-    final leftEye = face.leftEyeOpenProbability;
-    final rightEye = face.rightEyeOpenProbability;
     final smileProb = face.smilingProbability ?? 0.0;
     final yaw = face.headEulerAngleY ?? 0.0;
 
     bool matched = false;
     switch (currentPose) {
-      case LivenessPose.closeEyes:
-        if (leftEye == null && rightEye == null) {
-          matched = true;
-        } else {
-          matched = (leftEye ?? 0.5) < 0.48 || (rightEye ?? 0.5) < 0.48;
-        }
-        break;
-      case LivenessPose.openEyes:
-        if (leftEye == null && rightEye == null) {
-          matched = true;
-        } else {
-          matched = (leftEye ?? 0.5) > 0.52 && (rightEye ?? 0.5) > 0.52;
-        }
+      case LivenessPose.neutral:
+        matched = yaw.abs() < 16.0;
         break;
       case LivenessPose.smile:
-        matched = smileProb > 0.42;
+        matched = smileProb > 0.35;
         break;
-      case LivenessPose.neutral:
-        matched = smileProb < 0.48 && yaw.abs() < 15.0;
+      case LivenessPose.turnHead:
+        matched = yaw.abs() > 6.5;
         break;
-      case LivenessPose.lookLeft:
-        matched = yaw.abs() > 7.5; // mirrors front/back camera
-        break;
-      case LivenessPose.lookRight:
-        matched = yaw.abs() > 7.5;
+      case LivenessPose.confirm:
+        matched = yaw.abs() < 15.0;
         break;
     }
 

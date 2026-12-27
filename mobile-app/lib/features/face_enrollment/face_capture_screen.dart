@@ -4,7 +4,6 @@ import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'package:image/image.dart' as img;
-import '../../core/ml/anti_spoofing_service.dart';
 import '../../core/ml/image_converter.dart';
 import '../../core/ml/ml_service.dart';
 import 'enrollment_service.dart';
@@ -33,21 +32,24 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen> {
   List<CameraDescription> _cameras = [];
   int _cameraIndex = 0;
   bool _switchingCamera = false;
+
   final FaceDetector _faceDetector = FaceDetector(
     options: FaceDetectorOptions(
       enableClassification: true,
       performanceMode: FaceDetectorMode.fast,
+      minFaceSize: 0.15,
     ),
   );
   final MLService _mlService = MLService();
-  final AntiSpoofingService _antiSpoof = AntiSpoofingService();
   final GuidedLivenessService _liveness = GuidedLivenessService();
 
   bool _consentGiven = false;
   bool _isCapturing = false;
   bool _isProcessing = false;
   bool _isSubmitting = false;
-  String _statusMessage = 'Confirm consent below to begin 6-pose enrollment.';
+  bool _faceLocked = false;
+  DateTime _lastFrameTime = DateTime.fromMillisecondsSinceEpoch(0);
+  String _statusMessage = 'Confirm consent below to start face enrollment.';
   final List<List<double>> _capturedEmbeddings = [];
 
   @override
@@ -60,6 +62,7 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen> {
     final camerasFuture = availableCameras();
     await _mlService.initialize();
     _cameras = await camerasFuture;
+    if (!mounted) return;
     if (_cameras.isEmpty) {
       setState(() => _statusMessage = 'No camera available on device.');
       return;
@@ -92,12 +95,16 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen> {
           : ImageFormatGroup.bgra8888,
     );
     await controller.initialize();
+    if (!mounted) {
+      await controller.dispose();
+      return;
+    }
     _cameraController = controller;
     _cameraIndex = index;
     if (!_mlService.isModelLoaded) {
       _statusMessage = 'Warning: Face ML model failed to load.';
     }
-    if (mounted) setState(() {});
+    setState(() {});
   }
 
   Future<void> _switchCamera() async {
@@ -122,6 +129,7 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen> {
     }
     _liveness.reset();
     _capturedEmbeddings.clear();
+    _faceLocked = false;
     setState(() {
       _isCapturing = true;
       _statusMessage =
@@ -130,7 +138,11 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen> {
 
     await _cameraController!.startImageStream((CameraImage image) async {
       if (_isProcessing || _isSubmitting || _liveness.isComplete) return;
+      final now = DateTime.now();
+      if (now.difference(_lastFrameTime).inMilliseconds < 180) return;
+      _lastFrameTime = now;
       _isProcessing = true;
+
       try {
         final sensorOrientation = _cameras.isNotEmpty
             ? _cameras[_cameraIndex].sensorOrientation
@@ -140,45 +152,52 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen> {
           image,
           sensorOrientation,
         );
+
         if (faces.length != 1) {
           if (mounted) {
-            setState(() => _statusMessage =
-                'Step ${_liveness.currentStepIndex + 1}/${_liveness.totalSteps}: ${_liveness.currentPose.instruction}\n(Faces detected: ${faces.length} — keep 1 face centered)');
+            setState(() {
+              _faceLocked = false;
+              _statusMessage =
+                  'Step ${_liveness.currentStepIndex + 1}/${_liveness.totalSteps}: ${_liveness.currentPose.instruction}\n'
+                  '${faces.isEmpty ? "No face detected — center your face" : "Multiple faces (${faces.length}) — keep 1 person"}';
+            });
           }
           return;
         }
 
         final face = faces.first;
+        if (mounted && !_faceLocked) {
+          setState(() => _faceLocked = true);
+        }
 
         if (_liveness.evaluateFace(face)) {
-          final rgb = CameraImageConverter.toRgbImage(
+          final rgb = await CameraImageConverter.toRgbImageAsync(
             image,
             rotationDegrees: sensorOrientation,
           );
           if (rgb != null) {
-            final box = face.boundingBox;
-            final cropped = img.copyCrop(
-              rgb,
-              x: box.left.round().clamp(0, rgb.width - 1),
-              y: box.top.round().clamp(0, rgb.height - 1),
-              width: box.width.round().clamp(1, rgb.width),
-              height: box.height.round().clamp(1, rgb.height),
-            );
+            final cropped = _mlService.cropFaceWithMargin(rgb, face.boundingBox);
             final emb = _mlService.extractEmbedding(cropped);
             if (emb != null) _capturedEmbeddings.add(emb);
           }
 
           if (_liveness.isComplete) {
-            await _cameraController?.stopImageStream();
+            if (_cameraController?.value.isStreamingImages == true) {
+              await _cameraController?.stopImageStream();
+            }
             if (mounted) setState(() => _isCapturing = false);
             await _submitEnrollment();
           } else if (mounted) {
-            setState(() => _statusMessage =
-                'Step ${_liveness.currentStepIndex + 1}/${_liveness.totalSteps}: ${_liveness.currentPose.instruction}');
+            setState(() {
+              _statusMessage =
+                  'Step ${_liveness.currentStepIndex + 1}/${_liveness.totalSteps}: ${_liveness.currentPose.instruction}';
+            });
           }
         } else if (mounted) {
-          setState(() => _statusMessage =
-              'Step ${_liveness.currentStepIndex + 1}/${_liveness.totalSteps}: ${_liveness.currentPose.instruction}');
+          setState(() {
+            _statusMessage =
+                'Step ${_liveness.currentStepIndex + 1}/${_liveness.totalSteps}: ${_liveness.currentPose.instruction}';
+          });
         }
       } catch (e) {
         debugPrint('Face capture frame error: $e');
@@ -188,14 +207,66 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen> {
     });
   }
 
-  Future<void> _submitEnrollment() async {
+  Future<void> _captureOneShot() async {
+    if (_cameraController == null || _isSubmitting || !_consentGiven) return;
+    setState(() {
+      _isSubmitting = true;
+      _statusMessage = 'Capturing & detecting face...';
+    });
+    try {
+      if (_cameraController!.value.isStreamingImages) {
+        await _cameraController!.stopImageStream();
+      }
+      final xfile = await _cameraController!.takePicture();
+      final inputImage = InputImage.fromFilePath(xfile.path);
+      final faces = await _faceDetector.processImage(inputImage);
+
+      if (faces.isEmpty) {
+        if (mounted) {
+          setState(() {
+            _isCapturing = false;
+            _isSubmitting = false;
+            _statusMessage = 'No face found in photo. Center face and retry.';
+          });
+        }
+        return;
+      }
+
+      final bytes = await xfile.readAsBytes();
+      final decoded = img.decodeImage(bytes);
+      if (decoded == null) {
+        throw Exception('Could not decode captured photo.');
+      }
+      final oriented = img.bakeOrientation(decoded);
+      final cropped = _mlService.cropFaceWithMargin(oriented, faces.first.boundingBox);
+      final emb = _mlService.extractEmbedding(cropped);
+      if (emb != null) {
+        _capturedEmbeddings
+          ..clear()
+          ..add(emb);
+      }
+
+      setState(() => _isCapturing = false);
+      await _submitEnrollment(posesOverride: const ['ONE_SHOT']);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _isCapturing = false;
+          _isSubmitting = false;
+          _statusMessage = 'Photo capture failed: $e';
+        });
+      }
+    }
+  }
+
+  Future<void> _submitEnrollment({List<String>? posesOverride}) async {
     if (_capturedEmbeddings.isEmpty) {
       if (mounted) {
         setState(() {
           _isCapturing = false;
           _isSubmitting = false;
           _statusMessage =
-              'Could not extract facial vector (ML model issue). Please retry.';
+              'Could not extract facial vector. Please retry in good lighting.';
         });
       }
       return;
@@ -212,7 +283,7 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen> {
         subjectId: widget.subjectId,
         embeddingVector: avgVector,
         consentGiven: _consentGiven,
-        posesCaptured: _liveness.completedPoses,
+        posesCaptured: posesOverride ?? _liveness.completedPoses,
       );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -232,10 +303,17 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen> {
 
   @override
   void dispose() {
-    _cameraController?.dispose();
+    final controller = _cameraController;
+    _cameraController = null;
+    if (controller != null) {
+      if (controller.value.isStreamingImages) {
+        controller.stopImageStream().whenComplete(controller.dispose);
+      } else {
+        controller.dispose();
+      }
+    }
     _faceDetector.close();
     _mlService.dispose();
-    _antiSpoof.dispose();
     super.dispose();
   }
 
@@ -264,20 +342,42 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen> {
                       _cameraController!.value.isInitialized
                   ? AspectRatio(
                       aspectRatio: 1,
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(24),
-                        child: FittedBox(
-                          fit: BoxFit.cover,
-                          child: SizedBox(
-                            width:
-                                _cameraController!.value.previewSize?.height ??
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(24),
+                            child: FittedBox(
+                              fit: BoxFit.cover,
+                              child: SizedBox(
+                                width: _cameraController!
+                                        .value.previewSize?.height ??
                                     480,
-                            height:
-                                _cameraController!.value.previewSize?.width ??
+                                height: _cameraController!
+                                        .value.previewSize?.width ??
                                     640,
-                            child: CameraPreview(_cameraController!),
+                                child: CameraPreview(_cameraController!),
+                              ),
+                            ),
                           ),
-                        ),
+                          IgnorePointer(
+                            child: Center(
+                              child: Container(
+                                width: 210,
+                                height: 250,
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(120),
+                                  border: Border.all(
+                                    color: _faceLocked
+                                        ? Colors.greenAccent
+                                        : Colors.white70,
+                                    width: 2.5,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     )
                   : const Center(child: CircularProgressIndicator()),
@@ -316,47 +416,14 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen> {
                       ? 'Saving...'
                       : _isCapturing
                           ? 'Scanning...'
-                          : 'Start 6-Pose Enrollment'),
+                          : 'Start 4-Pose Enrollment'),
                 ),
-                if (_isCapturing && !_isSubmitting) ...[
+                if (_consentGiven && !_isSubmitting) ...[
                   const SizedBox(height: 8),
                   OutlinedButton.icon(
-                    onPressed: () async {
-                      if (_cameraController == null || _isSubmitting) return;
-                      try {
-                        if (_cameraController!.value.isStreamingImages) {
-                          await _cameraController!.stopImageStream();
-                        }
-                        final xfile = await _cameraController!.takePicture();
-                        final bytes = await xfile.readAsBytes();
-                        final decoded = img.decodeImage(bytes);
-                        if (decoded != null) {
-                          final cropSize = decoded.width < decoded.height
-                              ? decoded.width
-                              : decoded.height;
-                          final cropped = img.copyCrop(
-                            decoded,
-                            x: (decoded.width - cropSize) ~/ 2,
-                            y: (decoded.height - cropSize) ~/ 2,
-                            width: cropSize,
-                            height: cropSize,
-                          );
-                          final emb = _mlService.extractEmbedding(cropped);
-                          if (emb != null) _capturedEmbeddings.add(emb);
-                        }
-                        setState(() => _isCapturing = false);
-                        await _submitEnrollment();
-                      } catch (e) {
-                        if (mounted) {
-                          setState(() {
-                            _isCapturing = false;
-                            _statusMessage = 'Quick capture failed: $e';
-                          });
-                        }
-                      }
-                    },
+                    onPressed: _captureOneShot,
                     icon: const Icon(Icons.camera_alt_outlined),
-                    label: const Text('Quick Capture Now (1-Shot Fallback)'),
+                    label: const Text('Capture Photo Now (1-Shot)'),
                   ),
                 ],
               ],

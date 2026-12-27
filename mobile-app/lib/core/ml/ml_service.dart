@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
 import 'package:tflite_flutter/tflite_flutter.dart';
@@ -17,9 +18,9 @@ class MLService {
 
   static const int inputSize = 112;
   static const int outputSize = 192;
-  static const double imageMean = 128.0;
+  static const double imageMean = 127.5;
   static const double imageStd = 128.0;
-  static const double defaultSimilarityThreshold = 0.68;
+  static const double defaultSimilarityThreshold = 0.65;
 
   bool get isModelLoaded => _isModelLoaded;
 
@@ -36,6 +37,29 @@ class MLService {
     } catch (e) {
       debugPrint('MLService init error: $e');
     }
+  }
+
+  /// Crops the face bounding box with a small padding margin for better MobileFaceNet accuracy.
+  img.Image cropFaceWithMargin(
+    img.Image fullImage,
+    Rect box, {
+    double marginRatio = 0.12,
+  }) {
+    final padX = (box.width * marginRatio).round();
+    final padY = (box.height * marginRatio).round();
+
+    final x = (box.left.round() - padX).clamp(0, fullImage.width - 1);
+    final y = (box.top.round() - padY).clamp(0, fullImage.height - 1);
+    final right = (box.right.round() + padX).clamp(x + 1, fullImage.width);
+    final bottom = (box.bottom.round() + padY).clamp(y + 1, fullImage.height);
+
+    return img.copyCrop(
+      fullImage,
+      x: x,
+      y: y,
+      width: right - x,
+      height: bottom - y,
+    );
   }
 
   /// Extract 192-D L2-normalized face embedding from a cropped face image.

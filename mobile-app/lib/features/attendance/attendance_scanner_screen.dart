@@ -2,7 +2,6 @@ import 'dart:io';
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
-import 'package:image/image.dart' as img;
 import 'package:uuid/uuid.dart';
 import '../../core/ml/anti_spoofing_service.dart';
 import '../../core/ml/image_converter.dart';
@@ -39,7 +38,10 @@ class _AttendanceScannerScreenState extends State<AttendanceScannerScreen> {
   final MLService _mlService = MLService();
   final AntiSpoofingService _antiSpoof = AntiSpoofingService();
   final FaceDetector _faceDetector = FaceDetector(
-    options: FaceDetectorOptions(performanceMode: FaceDetectorMode.fast),
+    options: FaceDetectorOptions(
+      performanceMode: FaceDetectorMode.fast,
+      minFaceSize: 0.15,
+    ),
   );
 
   CameraController? _cameraController;
@@ -51,6 +53,8 @@ class _AttendanceScannerScreenState extends State<AttendanceScannerScreen> {
   final Map<String, DateTime> _cooldowns = {};
   bool _isProcessing = false;
   bool _showingPopup = false;
+  bool _faceDetected = false;
+  DateTime _lastFrameTime = DateTime.fromMillisecondsSinceEpoch(0);
   String _hudMessage = 'Initializing scanner...';
 
   @override
@@ -75,10 +79,11 @@ class _AttendanceScannerScreenState extends State<AttendanceScannerScreen> {
     }
 
     final years = await _localDb.loadMasters('YEAR');
-    _defaultAcademicYearId =
-        widget.academicYearId ?? (years.isNotEmpty ? years.first['id'] as String : null);
+    _defaultAcademicYearId = widget.academicYearId ??
+        (years.isNotEmpty ? years.first['id'] as String : null);
 
     _cameras = await availableCameras();
+    if (!mounted) return;
     if (_cameras.isNotEmpty) {
       final frontIdx = _cameras.indexWhere(
         (c) => c.lensDirection == CameraLensDirection.front,
@@ -90,7 +95,7 @@ class _AttendanceScannerScreenState extends State<AttendanceScannerScreen> {
       setState(() {
         _hudMessage = _enrolledVectors.isEmpty
             ? 'No enrolled faces found. Enroll a student face or tap Sync.'
-            : 'Ready — scan students one by one (${_enrolledVectors.length} enrolled).';
+            : 'Ready — scan faces one by one (${_enrolledVectors.length} enrolled).';
       });
     }
   }
@@ -117,10 +122,14 @@ class _AttendanceScannerScreenState extends State<AttendanceScannerScreen> {
           : ImageFormatGroup.bgra8888,
     );
     await controller.initialize();
+    if (!mounted) {
+      await controller.dispose();
+      return;
+    }
     await controller.startImageStream(_processFrame);
     _cameraController = controller;
     _cameraIndex = index;
-    if (mounted) setState(() {});
+    setState(() {});
   }
 
   Future<void> _switchCamera() async {
@@ -136,12 +145,20 @@ class _AttendanceScannerScreenState extends State<AttendanceScannerScreen> {
 
   Future<void> _processFrame(CameraImage image) async {
     if (_isProcessing || _showingPopup) return;
+    final now = DateTime.now();
+    if (now.difference(_lastFrameTime).inMilliseconds < 250) return;
+    _lastFrameTime = now;
+
     if (_enrolledVectors.isEmpty) {
-      if (mounted && _hudMessage != 'No enrolled faces synced. Enroll faces first & tap Sync.') {
-        setState(() => _hudMessage = 'No enrolled faces synced. Enroll faces first & tap Sync.');
+      if (mounted &&
+          _hudMessage !=
+              'No enrolled faces synced. Enroll faces first & tap Sync.') {
+        setState(() => _hudMessage =
+            'No enrolled faces synced. Enroll faces first & tap Sync.');
       }
       return;
     }
+
     _isProcessing = true;
     try {
       final sensorOrientation = _cameras.isNotEmpty
@@ -152,9 +169,19 @@ class _AttendanceScannerScreenState extends State<AttendanceScannerScreen> {
         image,
         sensorOrientation,
       );
-      if (faces.length != 1) return;
 
-      final rgb = CameraImageConverter.toRgbImage(
+      if (faces.length != 1) {
+        if (mounted && _faceDetected) {
+          setState(() => _faceDetected = false);
+        }
+        return;
+      }
+
+      if (mounted && !_faceDetected) {
+        setState(() => _faceDetected = true);
+      }
+
+      final rgb = await CameraImageConverter.toRgbImageAsync(
         image,
         rotationDegrees: sensorOrientation,
       );
@@ -169,70 +196,74 @@ class _AttendanceScannerScreenState extends State<AttendanceScannerScreen> {
         faceHeight: box.height.round(),
       );
       if (spoof != null && !spoof.isReal) {
-        if (mounted) setState(() => _hudMessage = 'Spoof detected! Present live face.');
+        if (mounted) {
+          setState(() => _hudMessage = 'Spoof detected! Present live face.');
+        }
         return;
       }
 
-      final cropped = img.copyCrop(
-        rgb,
-        x: box.left.round().clamp(0, rgb.width - 1),
-        y: box.top.round().clamp(0, rgb.height - 1),
-        width: box.width.round().clamp(1, rgb.width),
-        height: box.height.round().clamp(1, rgb.height),
-      );
+      final cropped = _mlService.cropFaceWithMargin(rgb, box);
       final vector = _mlService.extractEmbedding(cropped);
       if (vector == null) return;
 
       final match = _mlService.findBestMatch(vector, _enrolledVectors);
-      if (match != null) {
-        final last = _cooldowns[match.subjectId];
-        if (last != null && DateTime.now().difference(last).inSeconds < 5) {
-          return;
-        }
-        _cooldowns[match.subjectId] = DateTime.now();
-
-        final stu = await _localDb.getCachedStudentById(match.subjectId);
-        final clsId = (stu?['classId'] as String?) ?? widget.classId ?? '';
-        final secId = (stu?['sectionId'] as String?) ?? widget.sectionId ?? '';
-        final yearId = _defaultAcademicYearId ?? widget.academicYearId ?? '';
-        final key = '$clsId|$secId';
-        final sessionUuid = _sessionUuidsByClassSection.putIfAbsent(key, () => _uuid.v4());
-        if (yearId.isNotEmpty && clsId.isNotEmpty && secId.isNotEmpty) {
-          await _localDb.upsertOfflineSession(
-            clientSessionUuid: sessionUuid,
-            sessionDate: DateTime.now().toIso8601String().split('T').first,
-            academicYearId: yearId,
-            classId: clsId,
-            sectionId: secId,
-          );
-        }
-
-        await _localDb.upsertOfflineRecord(
-          clientRecordUuid: _uuid.v4(),
-          clientSessionUuid: sessionUuid,
-          studentId: match.subjectId,
-          status: 'PRESENT',
-          verificationMethod: 'FACE_MATCH',
-          confidenceScore: match.similarity,
-        );
-
-        final stuName = (stu?['fullName'] as String?) ?? match.subjectId;
-        final clsLabel = (stu?['className'] ?? '').toString().isNotEmpty
-            ? '${stu?['className']}-${stu?['sectionName'] ?? ''}'
-            : '';
+      if (match == null) {
         if (mounted) {
-          setState(() {
-            _markedStudents[match.subjectId] = match.similarity;
-            _hudMessage =
-                'Marked PRESENT: $stuName (${(match.similarity * 100).toStringAsFixed(1)}%)';
-          });
-          await _showAttendanceMarkedPopup(
-            name: stuName,
-            subtitle: clsLabel.isNotEmpty ? 'Class: $clsLabel' : 'Student',
-            status: 'PRESENT',
-          );
+          setState(() => _hudMessage = 'Face not recognized. Hold steady.');
         }
+        return;
       }
+
+      final last = _cooldowns[match.subjectId];
+      if (last != null && DateTime.now().difference(last).inSeconds < 5) {
+        return;
+      }
+      _cooldowns[match.subjectId] = DateTime.now();
+
+      final stu = await _localDb.getCachedStudentById(match.subjectId);
+      final clsId = (stu?['classId'] as String?) ?? widget.classId ?? '';
+      final secId = (stu?['sectionId'] as String?) ?? widget.sectionId ?? '';
+      final yearId = _defaultAcademicYearId ?? widget.academicYearId ?? '';
+      final key = '$clsId|$secId';
+      final sessionUuid =
+          _sessionUuidsByClassSection.putIfAbsent(key, () => _uuid.v4());
+      if (yearId.isNotEmpty && clsId.isNotEmpty && secId.isNotEmpty) {
+        await _localDb.upsertOfflineSession(
+          clientSessionUuid: sessionUuid,
+          sessionDate: DateTime.now().toIso8601String().split('T').first,
+          academicYearId: yearId,
+          classId: clsId,
+          sectionId: secId,
+        );
+      }
+
+      await _localDb.upsertOfflineRecord(
+        clientRecordUuid: _uuid.v4(),
+        clientSessionUuid: sessionUuid,
+        studentId: match.subjectId,
+        status: 'PRESENT',
+        verificationMethod: 'FACE_MATCH',
+        confidenceScore: match.similarity,
+      );
+
+      final stuName = (stu?['fullName'] as String?) ?? match.subjectId;
+      final clsLabel = (stu?['className'] ?? '').toString().isNotEmpty
+          ? '${stu?['className']}-${stu?['sectionName'] ?? ''}'
+          : '';
+      if (mounted) {
+        setState(() {
+          _markedStudents[match.subjectId] = match.similarity;
+          _hudMessage =
+              'Marked PRESENT: $stuName (${(match.similarity * 100).toStringAsFixed(1)}%)';
+        });
+        await _showAttendanceMarkedPopup(
+          name: stuName,
+          subtitle: clsLabel.isNotEmpty ? 'Class: $clsLabel' : 'Student',
+          status: 'PRESENT',
+        );
+      }
+    } catch (e) {
+      debugPrint('Scanner frame error: $e');
     } finally {
       _isProcessing = false;
     }
@@ -286,7 +317,8 @@ class _AttendanceScannerScreenState extends State<AttendanceScannerScreen> {
             }
           });
           return Dialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
             child: Padding(
               padding: const EdgeInsets.all(22),
               child: Column(
@@ -309,11 +341,13 @@ class _AttendanceScannerScreenState extends State<AttendanceScannerScreen> {
                   const SizedBox(height: 4),
                   Text(
                     subtitle,
-                    style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                    style:
+                        const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
                   ),
                   const SizedBox(height: 12),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                     decoration: BoxDecoration(
                       color: const Color(0xFFDCFCE7),
                       borderRadius: BorderRadius.circular(20),
@@ -345,7 +379,15 @@ class _AttendanceScannerScreenState extends State<AttendanceScannerScreen> {
 
   @override
   void dispose() {
-    _cameraController?.dispose();
+    final controller = _cameraController;
+    _cameraController = null;
+    if (controller != null) {
+      if (controller.value.isStreamingImages) {
+        controller.stopImageStream().whenComplete(controller.dispose);
+      } else {
+        controller.dispose();
+      }
+    }
     _faceDetector.close();
     _mlService.dispose();
     _antiSpoof.dispose();
@@ -382,16 +424,42 @@ class _AttendanceScannerScreenState extends State<AttendanceScannerScreen> {
                       _cameraController!.value.isInitialized
                   ? AspectRatio(
                       aspectRatio: 1,
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(24),
-                        child: FittedBox(
-                          fit: BoxFit.cover,
-                          child: SizedBox(
-                            width: _cameraController!.value.previewSize?.height ?? 480,
-                            height: _cameraController!.value.previewSize?.width ?? 640,
-                            child: CameraPreview(_cameraController!),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(24),
+                            child: FittedBox(
+                              fit: BoxFit.cover,
+                              child: SizedBox(
+                                width: _cameraController!
+                                        .value.previewSize?.height ??
+                                    480,
+                                height: _cameraController!
+                                        .value.previewSize?.width ??
+                                    640,
+                                child: CameraPreview(_cameraController!),
+                              ),
+                            ),
                           ),
-                        ),
+                          IgnorePointer(
+                            child: Center(
+                              child: Container(
+                                width: 210,
+                                height: 250,
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(120),
+                                  border: Border.all(
+                                    color: _faceDetected
+                                        ? Colors.greenAccent
+                                        : Colors.white70,
+                                    width: 2.5,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     )
                   : const Center(child: CircularProgressIndicator()),
