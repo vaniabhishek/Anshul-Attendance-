@@ -811,64 +811,102 @@ class _TeacherAttendanceScreenState extends State<TeacherAttendanceScreen> {
                         final statusText = remarks != null && remarks.isNotEmpty
                             ? '$status ($remarks)'
                             : status;
-                        return ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          leading: Checkbox(
-                            value: checked,
-                            onChanged: (v) {
-                              setState(() {
-                                if (v == true) {
-                                  _selectedTeacherIds.add(tid);
-                                } else {
-                                  _selectedTeacherIds.remove(tid);
-                                }
-                              });
-                            },
-                          ),
-                          title: Text(
-                            t['fullName'] as String,
-                            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                          ),
-                          subtitle: Text('${t['teacherCode']} • $statusText'),
-                          onTap: () => _lookupTeacher(t['teacherCode'] as String),
-                          trailing: Wrap(
-                            spacing: 4,
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              ('PRESENT', 'P', const Color(0xFF15803D), null),
-                              ('ABSENT', 'A', const Color(0xFFEA580C), null),
-                              ('LEAVE', 'L', const Color(0xFFDC2626), null),
-                              ('HALF_DAY', '1st H', const Color(0xFFCA8A04), 'First Half'),
-                              ('HALF_DAY', '2nd H', const Color(0xFFB45309), 'Second Half'),
-                            ].map((cfg) {
-                              final selected = status == cfg.$1 &&
-                                  (cfg.$4 == null || remarks == cfg.$4);
-                              return ChoiceChip(
-                                label: Text(
-                                  cfg.$2,
-                                  style: TextStyle(
-                                    color: selected ? Colors.white : cfg.$3,
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 10,
+                              Row(
+                                children: [
+                                  Checkbox(
+                                    value: checked,
+                                    onChanged: (v) {
+                                      setState(() {
+                                        if (v == true) {
+                                          _selectedTeacherIds.add(tid);
+                                        } else {
+                                          _selectedTeacherIds.remove(tid);
+                                        }
+                                      });
+                                    },
                                   ),
-                                ),
-                                selectedColor: cfg.$3,
-                                backgroundColor: cfg.$3.withValues(alpha: 0.1),
-                                selected: selected,
-                                onSelected: (_) {
-                                  if (isAlreadyMarked) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                          '${t['fullName']} is already marked ($statusText) for ${AppDateTimeFormat.formatDateDDMMYY(_selectedDateIso)}. Duplicate attendance is not allowed.',
+                                  Expanded(
+                                    child: InkWell(
+                                      onTap: () => _lookupTeacher(t['teacherCode'] as String),
+                                      borderRadius: BorderRadius.circular(6),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(vertical: 4),
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              t['fullName'] as String,
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w600,
+                                                fontSize: 15,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              '${t['teacherCode']} • $statusText',
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                color: Colors.grey.shade700,
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.only(left: 40, top: 4),
+                                child: Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  children: [
+                                    ('PRESENT', 'P', const Color(0xFF15803D), null),
+                                    ('ABSENT', 'A', const Color(0xFFEA580C), null),
+                                    ('LEAVE', 'L', const Color(0xFFDC2626), null),
+                                    ('HALF_DAY', '1st H', const Color(0xFFCA8A04), 'First Half'),
+                                    ('HALF_DAY', '2nd H', const Color(0xFFB45309), 'Second Half'),
+                                  ].map((cfg) {
+                                    final selected = status == cfg.$1 &&
+                                        (cfg.$4 == null || remarks == cfg.$4);
+                                    return ChoiceChip(
+                                      visualDensity: VisualDensity.compact,
+                                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                      label: Text(
+                                        cfg.$2,
+                                        style: TextStyle(
+                                          color: selected ? Colors.white : cfg.$3,
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 11,
+                                        ),
+                                      ),
+                                      selectedColor: cfg.$3,
+                                      backgroundColor: cfg.$3.withValues(alpha: 0.1),
+                                      selected: selected,
+                                      onSelected: (_) {
+                                        if (isAlreadyMarked) {
+                                          ScaffoldMessenger.of(context).showSnackBar(
+                                            SnackBar(
+                                              content: Text(
+                                                '${t['fullName']} is already marked ($statusText) for ${AppDateTimeFormat.formatDateDDMMYY(_selectedDateIso)}. Duplicate attendance is not allowed.',
+                                              ),
+                                            ),
+                                          );
+                                          return;
+                                        }
+                                        _markTeachersBulk([tid], cfg.$1, remarks: cfg.$4);
+                                      },
                                     );
-                                    return;
-                                  }
-                                  _markTeachersBulk([tid], cfg.$1, remarks: cfg.$4);
-                                },
-                              );
-                            }).toList(),
+                                  }).toList(),
+                                ),
+                              ),
+                            ],
                           ),
                         );
                       }),
