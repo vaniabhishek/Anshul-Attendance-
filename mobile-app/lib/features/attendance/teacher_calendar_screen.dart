@@ -5,6 +5,7 @@ import '../../core/config/app_config.dart';
 import '../../core/storage/local_db_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/date_time_format.dart';
+import '../../core/widgets/skeleton_loader.dart';
 
 class TeacherCalendarScreen extends StatefulWidget {
   final String accessToken;
@@ -295,10 +296,7 @@ class _TeacherCalendarScreenState extends State<TeacherCalendarScreen> {
             Text(_error!, style: const TextStyle(color: Colors.red)),
           ],
           if (_loading)
-            const Padding(
-              padding: EdgeInsets.all(24),
-              child: Center(child: CircularProgressIndicator()),
-            )
+            const SkeletonCalendarLoader()
           else if (_summary != null) ...[
             const SizedBox(height: 12),
             Wrap(

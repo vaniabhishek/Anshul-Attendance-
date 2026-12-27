@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/skeleton_loader.dart';
 import '../../face_enrollment/face_capture_screen.dart';
 import '../data/student_registration_service.dart';
 
@@ -259,7 +260,7 @@ class _StudentRegistrationScreenState extends State<StudentRegistrationScreen> {
         ),
         Expanded(
           child: _loadingStudents
-              ? const Center(child: CircularProgressIndicator())
+              ? const SkeletonListLoader(itemCount: 6)
               : _existingStudents.isEmpty
                   ? const Center(child: Text('No matching students found.'))
                   : ListView.separated(

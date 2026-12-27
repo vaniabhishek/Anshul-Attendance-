@@ -5,6 +5,7 @@ import '../../core/config/app_config.dart';
 import '../../core/storage/local_db_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/date_time_format.dart';
+import '../../core/widgets/skeleton_loader.dart';
 
 class TeacherAttendanceScreen extends StatefulWidget {
   final String accessToken;
@@ -646,7 +647,7 @@ class _TeacherAttendanceScreenState extends State<TeacherAttendanceScreen> {
           ],
           const SizedBox(height: 14),
           if (_loadingList)
-            const Center(child: Padding(padding: EdgeInsets.all(16), child: CircularProgressIndicator()))
+            const SkeletonListLoader(itemCount: 5, shrinkWrap: true, padding: EdgeInsets.zero)
           else if (_teacherRows.isNotEmpty) ...[
             Card(
               child: Padding(

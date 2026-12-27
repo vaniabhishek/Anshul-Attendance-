@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import '../../core/config/app_config.dart';
+import '../../core/widgets/skeleton_loader.dart';
 import 'attendance_scanner_screen.dart';
 
 class ClassSessionPickerScreen extends StatefulWidget {
@@ -134,7 +135,7 @@ class _ClassSessionPickerScreenState extends State<ClassSessionPickerScreen> {
             : 'Face Attendance — Select Class'),
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const SkeletonListLoader(itemCount: 4, showAvatar: false)
           : Padding(
               padding: const EdgeInsets.all(20),
               child: Column(
@@ -404,7 +405,7 @@ class _ManualAttendanceScreenState extends State<ManualAttendanceScreen> {
         ],
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const SkeletonListLoader(itemCount: 4, showAvatar: false)
           : _roster.isEmpty
               ? const Center(child: Text('No active students found in this section.'))
               : Column(

@@ -5,6 +5,7 @@ import '../../core/config/app_config.dart';
 import '../../core/storage/local_db_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/date_time_format.dart';
+import '../../core/widgets/skeleton_loader.dart';
 
 class TeacherLeavePlannerScreen extends StatefulWidget {
   final String accessToken;
@@ -437,11 +438,7 @@ class _TeacherLeavePlannerScreenState extends State<TeacherLeavePlannerScreen> {
           ),
           const SizedBox(height: 8),
           if (_loading)
-            const Center(
-                child: Padding(
-              padding: EdgeInsets.all(20),
-              child: CircularProgressIndicator(),
-            ))
+            const SkeletonListLoader(itemCount: 4, shrinkWrap: true, showAvatar: false, padding: EdgeInsets.zero)
           else if (_requests.isEmpty)
             Container(
               padding: const EdgeInsets.all(16),
