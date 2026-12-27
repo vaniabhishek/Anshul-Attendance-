@@ -13,4 +13,14 @@
     --border: 214.3 31.8% 91.4%;
     --destructive: 0 84.2% 60.2%;
   }
+
+  /* Automatically show a red asterisk (*) on labels for all mandatory fields */
+  div:has(> input[required], > select[required], > textarea[required]) > label::after,
+  label:has(+ input[required])::after,
+  label:has(+ select[required])::after,
+  label:has(+ textarea[required])::after {
+    content: " *";
+    color: #dc2626;
+    font-weight: 700;
+  }
 }
