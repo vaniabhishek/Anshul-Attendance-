@@ -31,6 +31,28 @@ export const TeachersPage: React.FC = () => {
 
   // Add Teacher Modal
   const [addOpen, setAddOpen] = useState(false);
+
+  const getNextTeacherCode = useCallback((list: TeacherItem[]): string => {
+    let bestNum = 0;
+    let bestPrefix = 'TCH-';
+    let bestPad = 3;
+
+    for (const t of list) {
+      const code = (t.teacherCode ?? '').trim();
+      const match = code.match(/^(.*?)(\d+)$/);
+      if (!match) continue;
+      const num = parseInt(match[2], 10);
+      if (num >= bestNum) {
+        bestNum = num;
+        bestPrefix = match[1];
+        bestPad = match[2].length;
+      }
+    }
+
+    const nextNum = bestNum + 1;
+    return `${bestPrefix}${String(nextNum).padStart(bestPad, '0')}`;
+  }, []);
+
   const [form, setForm] = useState({
     teacherCode: '',
     fullName: '',
@@ -236,7 +258,18 @@ export const TeachersPage: React.FC = () => {
             searchPlaceholder="Search Teacher ID, name, mobile..."
             toolbarLeft={
               <>
-                <Button size="sm" onClick={() => setAddOpen(true)}>
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    const nextCode = getNextTeacherCode(teachers);
+                    setForm((prev) => ({
+                      ...prev,
+                      teacherCode: nextCode,
+                      loginUsername: '',
+                    }));
+                    setAddOpen(true);
+                  }}
+                >
                   <Plus className="h-3.5 w-3.5" />
                   Add Teacher
                 </Button>
