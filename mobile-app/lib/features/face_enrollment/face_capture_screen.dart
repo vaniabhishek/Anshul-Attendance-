@@ -37,8 +37,7 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen> {
   final FaceDetector _faceDetector = FaceDetector(
     options: FaceDetectorOptions(
       enableClassification: true,
-      enableLandmarks: true,
-      performanceMode: FaceDetectorMode.accurate,
+      performanceMode: FaceDetectorMode.fast,
     ),
   );
   final MLService _mlService = MLService();
@@ -59,8 +58,9 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen> {
   }
 
   Future<void> _initPipeline() async {
-    await Future.wait([_mlService.initialize(), _antiSpoof.initialize()]);
-    _cameras = await availableCameras();
+    final camerasFuture = availableCameras();
+    await _mlService.initialize();
+    _cameras = await camerasFuture;
     if (_cameras.isEmpty) {
       setState(() => _statusMessage = 'No camera available on device.');
       return;

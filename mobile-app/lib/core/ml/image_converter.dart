@@ -8,7 +8,7 @@ class CameraImageConverter {
     final width = image.width;
     final height = image.height;
     if (image.planes.length == 1) {
-      return Uint8List.fromList(image.planes[0].bytes);
+      return image.planes[0].bytes;
     }
 
     final yPlane = image.planes[0];
