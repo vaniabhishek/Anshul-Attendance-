@@ -72,8 +72,7 @@ class _SchoolAttendanceAppState extends State<SchoolAttendanceApp> {
         title: 'Anshul - CheckIn App',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light(),
-        darkTheme: AppTheme.dark(),
-        themeMode: ThemeMode.system,
+        themeMode: ThemeMode.light,
         home: _session == null
             ? PinLoginScreen(
                 authService: _authService,
