@@ -15,16 +15,35 @@ export async function createConfiguredApp(): Promise<{
     new ExpressAdapter(expressApp),
   );
 
-  app.use(helmet());
-  const origins = process.env.CORS_ORIGIN
-    ?.split(',')
-    .map((o) => o.trim().replace(/\/+$/, ''))
-    .filter(Boolean);
+  app.use(
+    helmet({
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+    }),
+  );
 
-  const allowAllOrigins = !origins || origins.length === 0 || origins.includes('*');
+  const configuredOrigins =
+    process.env.CORS_ORIGIN?.split(',')
+      .map((o) => o.trim().replace(/\/+$/, ''))
+      .filter(Boolean) ?? [];
+
+  const allowAll =
+    configuredOrigins.length === 0 || configuredOrigins.includes('*');
 
   app.enableCors({
-    origin: allowAllOrigins ? true : origins,
+    origin: allowAll
+      ? true
+      : (origin, callback) => {
+          if (!origin) return callback(null, true);
+          const clean = origin.replace(/\/+$/, '');
+          if (
+            configuredOrigins.includes(clean) ||
+            clean.endsWith('.vercel.app') ||
+            clean.startsWith('http://localhost:')
+          ) {
+            return callback(null, true);
+          }
+          return callback(new Error(`CORS blocked for ${origin}`), false);
+        },
     credentials: true,
   });
 
