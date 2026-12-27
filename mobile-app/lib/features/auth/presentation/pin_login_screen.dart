@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/network/friendly_error.dart';
 import '../data/auth_service.dart';
 
 class PinLoginScreen extends StatefulWidget {
@@ -63,7 +64,7 @@ class _PinLoginScreenState extends State<PinLoginScreen> {
       widget.onLoginSuccess(session);
     } catch (e) {
       setState(() {
-        _error = e.toString().replaceFirst('Exception: ', '');
+        _error = FriendlyError.from(e);
         _pin = '';
       });
     } finally {
