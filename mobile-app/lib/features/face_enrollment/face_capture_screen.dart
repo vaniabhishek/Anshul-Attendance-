@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:camera/camera.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'package:image/image.dart' as img;
@@ -136,26 +135,11 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen> {
         final sensorOrientation = _cameras.isNotEmpty
             ? _cameras[_cameraIndex].sensorOrientation
             : 0;
-        final rotation = InputImageRotationValue.fromRawValue(sensorOrientation) ??
-            InputImageRotation.rotation0deg;
-
-        final Uint8List bytes = Platform.isIOS
-            ? image.planes[0].bytes
-            : CameraImageConverter.toNv21Bytes(image);
-        final format = Platform.isIOS
-            ? InputImageFormat.bgra8888
-            : InputImageFormat.nv21;
-
-        final inputImage = InputImage.fromBytes(
-          bytes: bytes,
-          metadata: InputImageMetadata(
-            size: Size(image.width.toDouble(), image.height.toDouble()),
-            rotation: rotation,
-            format: format,
-            bytesPerRow: image.planes[0].bytesPerRow,
-          ),
+        final faces = await CameraImageConverter.detectFaces(
+          _faceDetector,
+          image,
+          sensorOrientation,
         );
-        final faces = await _faceDetector.processImage(inputImage);
         if (faces.length != 1) {
           if (mounted) {
             setState(() => _statusMessage =
