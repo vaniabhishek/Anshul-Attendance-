@@ -1,13 +1,13 @@
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { ExpressAdapter } from '@nestjs/platform-express';
-import express, { Express } from 'express';
+import * as express from 'express';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 
 export async function createConfiguredApp(): Promise<{
   app: INestApplication;
-  expressApp: Express;
+  expressApp: express.Express;
 }> {
   const expressApp = express();
   const app = await NestFactory.create(
